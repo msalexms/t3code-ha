@@ -1,0 +1,65 @@
+"""Diagnostics for T3 Code."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.core import HomeAssistant
+
+from .const import CONF_TOKEN
+
+if TYPE_CHECKING:
+    from . import T3CodeConfigEntry
+
+TO_REDACT = {CONF_TOKEN, "workspaceRoot", "worktreePath", "text", "lastError", "message"}
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: T3CodeConfigEntry
+) -> dict[str, Any]:
+    """Return diagnostics for a config entry."""
+    coordinator = entry.runtime_data
+    data = coordinator.data
+    stats = asdict(coordinator.stats())
+    return {
+        "entry": async_redact_data(
+            {"data": dict(entry.data), "options": dict(entry.options)}, TO_REDACT
+        ),
+        "connection": {
+            "url": coordinator.client.base_url,
+            "connected": data.connected,
+            "synced": data.synced,
+            "sequence": data.sequence,
+            "disconnect_reason": data.disconnect_reason,
+        },
+        "session": async_redact_data(data.session, TO_REDACT),
+        "environment": data.environment,
+        "stats": {k: dict(v) if hasattr(v, "items") else v for k, v in stats.items()},
+        "providers": async_redact_data(data.providers, TO_REDACT),
+        "host": data.host,
+        "database": data.database,
+        "usage_today": data.usage_today,
+        "projects": len(data.projects),
+        "scheduled_tasks": len(data.scheduled_tasks),
+        "threads_sample": async_redact_data(
+            [
+                {
+                    k: t.get(k)
+                    for k in (
+                        "status",
+                        "activityRunStatus",
+                        "providerInstanceId",
+                        "pendingRuntimeRequest",
+                        "settledAt",
+                        "pinnedAt",
+                        "lineage",
+                        "lastErrorClass",
+                    )
+                }
+                for t in list(data.threads.values())[:20]
+            ],
+            TO_REDACT,
+        ),
+    }

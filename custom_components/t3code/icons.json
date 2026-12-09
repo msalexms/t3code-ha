@@ -1,0 +1,111 @@
+{
+  "entity": {
+    "sensor": {
+      "activity": {
+        "default": "mdi:robot",
+        "state": { "waiting_input": "mdi:account-question", "running": "mdi:robot-excited", "idle": "mdi:robot-off-outline" }
+      },
+      "running_sessions": { "default": "mdi:play-circle" },
+      "waiting_sessions": { "default": "mdi:account-clock" },
+      "stopped_sessions": { "default": "mdi:stop-circle-outline" },
+      "total_sessions": { "default": "mdi:forum" },
+      "inbox_sessions": { "default": "mdi:inbox" },
+      "failed_sessions": { "default": "mdi:alert-circle" },
+      "interrupted_sessions": { "default": "mdi:pause-circle-outline" },
+      "completed_sessions": { "default": "mdi:check-circle-outline" },
+      "queued_sessions": { "default": "mdi:tray-full" },
+      "pending_requests": { "default": "mdi:bell-ring" },
+      "pending_approvals": { "default": "mdi:shield-check" },
+      "pending_questions": { "default": "mdi:chat-question" },
+      "background_tasks": { "default": "mdi:progress-clock" },
+      "subagents_running": { "default": "mdi:robot-confused" },
+      "pinned_sessions": { "default": "mdi:pin" },
+      "snoozed_sessions": { "default": "mdi:sleep" },
+      "usage_limited_sessions": { "default": "mdi:speedometer-slow" },
+      "guest_messages": { "default": "mdi:account-arrow-right" },
+      "projects": { "default": "mdi:folder-multiple" },
+      "open_pull_requests": { "default": "mdi:source-pull" },
+      "last_activity": { "default": "mdi:clock-outline" },
+      "latest_thread": { "default": "mdi:message-text" },
+      "scheduled_tasks": { "default": "mdi:calendar-clock" },
+      "next_scheduled_run": { "default": "mdi:calendar-arrow-right" },
+      "providers_ready": { "default": "mdi:server-network" },
+      "cpu": { "default": "mdi:cpu-64-bit" },
+      "memory_used": { "default": "mdi:memory" },
+      "memory_available": { "default": "mdi:memory" },
+      "database_size": { "default": "mdi:database" },
+      "server_version": { "default": "mdi:tag" },
+      "token_expires": { "default": "mdi:key-chain" },
+      "cost_today": { "default": "mdi:cash" },
+      "tokens_today": { "default": "mdi:counter" },
+      "cost_month": { "default": "mdi:cash-multiple" },
+      "cost_month_projected": { "default": "mdi:chart-line-variant" },
+      "cost_daily_average": { "default": "mdi:calendar-today-outline" },
+      "tokens_month": { "default": "mdi:counter" },
+      "project_running": { "default": "mdi:play-circle" },
+      "project_total": { "default": "mdi:forum" },
+      "project_waiting_input": { "default": "mdi:account-clock" },
+      "project_inbox": { "default": "mdi:inbox" },
+      "thread_status": {
+        "default": "mdi:message-processing",
+        "state": {
+          "idle": "mdi:sleep",
+          "queued": "mdi:tray-full",
+          "running": "mdi:robot-excited",
+          "waiting": "mdi:account-question",
+          "completed": "mdi:check-circle",
+          "failed": "mdi:alert-circle",
+          "interrupted": "mdi:stop-circle",
+          "cancelled": "mdi:cancel"
+        }
+      },
+      "thread_last_message": { "default": "mdi:message-text-outline" },
+      "thread_updated": { "default": "mdi:update" },
+      "provider_status": {
+        "default": "mdi:robot",
+        "state": { "ready": "mdi:check-network", "warning": "mdi:alert", "error": "mdi:close-network", "disabled": "mdi:power-plug-off" }
+      },
+      "task_last_run": { "default": "mdi:calendar-check" }
+    },
+    "binary_sensor": {
+      "running": { "default": "mdi:robot-off-outline", "state": { "on": "mdi:robot-excited" } },
+      "needs_attention": { "default": "mdi:bell-outline", "state": { "on": "mdi:bell-ring" } },
+      "thread_needs_input": { "default": "mdi:account-check", "state": { "on": "mdi:account-question" } }
+    },
+    "switch": {
+      "thread_pinned": { "default": "mdi:pin-off", "state": { "on": "mdi:pin" } },
+      "thread_settled": { "default": "mdi:inbox", "state": { "on": "mdi:check-circle" } },
+      "task_enabled": { "default": "mdi:calendar-remove", "state": { "on": "mdi:calendar-check" } }
+    },
+    "button": {
+      "refresh": { "default": "mdi:refresh" },
+      "reconnect": { "default": "mdi:lan-connect" },
+      "thread_stop": { "default": "mdi:stop" },
+      "thread_archive": { "default": "mdi:archive-arrow-down" },
+      "thread_accept": { "default": "mdi:check-bold" },
+      "thread_decline": { "default": "mdi:close-thick" },
+      "task_run": { "default": "mdi:play" }
+    },
+    "event": {
+      "activity": { "default": "mdi:robot-happy" }
+    }
+  },
+  "services": {
+    "send_message": { "service": "mdi:send" },
+    "start_thread": { "service": "mdi:plus-circle" },
+    "stop_thread": { "service": "mdi:stop" },
+    "respond_request": { "service": "mdi:check-decagram" },
+    "settle_thread": { "service": "mdi:check-circle" },
+    "unsettle_thread": { "service": "mdi:inbox-arrow-down" },
+    "archive_thread": { "service": "mdi:archive" },
+    "unarchive_thread": { "service": "mdi:archive-arrow-up" },
+    "pin_thread": { "service": "mdi:pin" },
+    "unpin_thread": { "service": "mdi:pin-off" },
+    "snooze_thread": { "service": "mdi:sleep" },
+    "unsnooze_thread": { "service": "mdi:alarm" },
+    "mark_unread": { "service": "mdi:email-mark-as-unread" },
+    "run_scheduled_task": { "service": "mdi:play" },
+    "set_scheduled_task_enabled": { "service": "mdi:calendar-check" },
+    "get_threads": { "service": "mdi:format-list-bulleted" }
+  }
+}

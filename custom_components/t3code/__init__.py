@@ -1,0 +1,92 @@
+"""The T3 Code integration."""
+
+from __future__ import annotations
+
+import logging
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+
+from .api import T3CodeAuthError, T3CodeClient, T3CodeError
+from .const import CONF_TOKEN, CONF_URL, CONF_VERIFY_SSL, DOMAIN
+from .coordinator import T3CodeCoordinator
+from .entity import async_cleanup_devices
+from .frontend import async_register_frontend
+from .services import async_setup_services
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.EVENT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+type T3CodeConfigEntry = ConfigEntry[T3CodeCoordinator]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's services and frontend cards."""
+    async_setup_services(hass)
+    await async_register_frontend(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bool:
+    """Set up T3 Code from a config entry."""
+    await async_register_frontend(hass)
+    verify_ssl = entry.data.get(CONF_VERIFY_SSL, True)
+    client = T3CodeClient(
+        async_get_clientsession(hass, verify_ssl=verify_ssl),
+        entry.data[CONF_URL],
+        entry.data[CONF_TOKEN],
+        verify_ssl=verify_ssl,
+    )
+    coordinator = T3CodeCoordinator(hass, entry, client)
+    try:
+        await coordinator.async_start()
+    except T3CodeAuthError as err:
+        await coordinator.async_stop()
+        raise ConfigEntryAuthFailed(str(err)) from err
+    except T3CodeError as err:
+        await coordinator.async_stop()
+        raise ConfigEntryNotReady(str(err)) from err
+
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        await coordinator.async_stop()
+        raise
+    entry.runtime_data = coordinator
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    @callback
+    def _cleanup() -> None:
+        async_cleanup_devices(hass, coordinator)
+
+    _cleanup()
+    entry.async_on_unload(coordinator.async_add_listener(_cleanup))
+    entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
+    return True
+
+
+async def _async_reload_on_options(hass: HomeAssistant, entry: T3CodeConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bool:
+    """Unload a config entry."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.async_stop()
+    return unloaded

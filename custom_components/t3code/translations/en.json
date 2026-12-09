@@ -1,0 +1,655 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "T3 Code",
+        "description": "Connect to a T3 Code server. On the machine running T3 Code, create a token with:\n\n`{command}`\n\nIf Home Assistant runs on another machine, make T3 Code accept LAN connections (`t3 serve --lan` or Settings → Connections) and use its LAN address, e.g. `http://192.168.1.10:3773`.",
+        "data": {
+          "url": "Server URL",
+          "token": "Access token",
+          "verify_ssl": "Verify SSL certificate"
+        },
+        "data_description": {
+          "url": "Address of the T3 Code server, including the port (3773 by default).",
+          "token": "Bearer token printed by `t3 auth session issue`."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate T3 Code",
+        "description": "The token for {url} is no longer valid. Issue a new one with `t3 auth session issue` and paste it here.",
+        "data": {
+          "token": "Access token"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure T3 Code",
+        "data": {
+          "url": "Server URL",
+          "token": "Access token",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the T3 Code server. Check the URL and that it accepts LAN connections.",
+      "invalid_auth": "The token was rejected (expired, revoked or mistyped).",
+      "missing_scope": "The token needs at least the orchestration:read scope.",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "This T3 Code server is already configured",
+      "reauth_successful": "Reauthentication was successful",
+      "reconfigure_successful": "Reconfiguration was successful"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "T3 Code options",
+        "data": {
+          "thread_entities": "Per-session devices",
+          "project_devices": "Per-project devices",
+          "include_subagents": "Count subagents as sessions",
+          "usage": "Usage and cost sensors",
+          "scan_interval": "Polling interval for host, providers and usage"
+        },
+        "data_description": {
+          "thread_entities": "Which sessions get their own device with status, switches and buttons.",
+          "scan_interval": "Session counts are pushed live; this only affects polled data."
+        }
+      }
+    }
+  },
+  "selector": {
+    "thread_entities": {
+      "options": {
+        "none": "None",
+        "pinned": "Pinned sessions",
+        "inbox": "Inbox and pinned sessions",
+        "all": "All listed sessions"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "activity": {
+        "name": "Activity",
+        "state": {
+          "waiting_input": "Waiting for you",
+          "running": "Working",
+          "idle": "Idle"
+        }
+      },
+      "running_sessions": {
+        "name": "Running sessions"
+      },
+      "waiting_sessions": {
+        "name": "Sessions waiting for input"
+      },
+      "stopped_sessions": {
+        "name": "Stopped sessions"
+      },
+      "total_sessions": {
+        "name": "Sessions"
+      },
+      "inbox_sessions": {
+        "name": "Inbox sessions"
+      },
+      "failed_sessions": {
+        "name": "Failed sessions"
+      },
+      "interrupted_sessions": {
+        "name": "Interrupted sessions"
+      },
+      "completed_sessions": {
+        "name": "Completed sessions"
+      },
+      "queued_sessions": {
+        "name": "Queued sessions"
+      },
+      "pending_requests": {
+        "name": "Pending requests"
+      },
+      "pending_approvals": {
+        "name": "Pending approvals"
+      },
+      "pending_questions": {
+        "name": "Pending questions"
+      },
+      "background_tasks": {
+        "name": "Background tasks"
+      },
+      "subagents_running": {
+        "name": "Running subagents"
+      },
+      "pinned_sessions": {
+        "name": "Pinned sessions"
+      },
+      "snoozed_sessions": {
+        "name": "Snoozed sessions"
+      },
+      "usage_limited_sessions": {
+        "name": "Usage-limited sessions"
+      },
+      "guest_messages": {
+        "name": "Pending guest messages"
+      },
+      "projects": {
+        "name": "Projects"
+      },
+      "open_pull_requests": {
+        "name": "Open pull requests"
+      },
+      "last_activity": {
+        "name": "Last activity"
+      },
+      "latest_thread": {
+        "name": "Latest session"
+      },
+      "scheduled_tasks": {
+        "name": "Scheduled tasks"
+      },
+      "next_scheduled_run": {
+        "name": "Next scheduled run"
+      },
+      "providers_ready": {
+        "name": "Providers ready"
+      },
+      "cpu": {
+        "name": "Host CPU"
+      },
+      "memory_used": {
+        "name": "Host memory used"
+      },
+      "memory_available": {
+        "name": "Host memory available"
+      },
+      "database_size": {
+        "name": "Database size"
+      },
+      "server_version": {
+        "name": "Server version"
+      },
+      "token_expires": {
+        "name": "Token expires"
+      },
+      "cost_today": {
+        "name": "Cost today"
+      },
+      "tokens_today": {
+        "name": "Tokens today"
+      },
+      "cost_month": {
+        "name": "Cost this month"
+      },
+      "cost_month_projected": {
+        "name": "Projected cost this month"
+      },
+      "cost_daily_average": {
+        "name": "Average daily cost"
+      },
+      "tokens_month": {
+        "name": "Tokens this month"
+      },
+      "project_running": {
+        "name": "Running sessions"
+      },
+      "project_total": {
+        "name": "Sessions"
+      },
+      "project_waiting_input": {
+        "name": "Sessions waiting for input"
+      },
+      "project_inbox": {
+        "name": "Inbox sessions"
+      },
+      "thread_status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "preparing": "Preparing",
+          "queued": "Queued",
+          "starting": "Starting",
+          "running": "Running",
+          "waiting": "Waiting",
+          "completed": "Completed",
+          "interrupted": "Interrupted",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "rolled_back": "Rolled back"
+        }
+      },
+      "thread_last_message": {
+        "name": "Last message"
+      },
+      "thread_updated": {
+        "name": "Last update"
+      },
+      "provider_status": {
+        "name": "Provider {provider}",
+        "state": {
+          "ready": "Ready",
+          "warning": "Warning",
+          "error": "Error",
+          "disabled": "Disabled"
+        }
+      },
+      "task_last_run": {
+        "name": "Task {task} last run",
+        "state": {
+          "never": "Never run",
+          "running": "Running",
+          "succeeded": "Succeeded",
+          "failed": "Failed"
+        }
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      },
+      "running": {
+        "name": "Working"
+      },
+      "needs_attention": {
+        "name": "Needs attention"
+      },
+      "failed": {
+        "name": "Failed sessions in inbox"
+      },
+      "usage_limited": {
+        "name": "Usage limit reached"
+      },
+      "providers_problem": {
+        "name": "Provider problem"
+      },
+      "project_active": {
+        "name": "Working"
+      },
+      "thread_running": {
+        "name": "Running"
+      },
+      "thread_needs_input": {
+        "name": "Needs input"
+      }
+    },
+    "switch": {
+      "thread_pinned": {
+        "name": "Pinned"
+      },
+      "thread_settled": {
+        "name": "Settled"
+      },
+      "task_enabled": {
+        "name": "Task {task}"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh"
+      },
+      "reconnect": {
+        "name": "Reconnect"
+      },
+      "thread_stop": {
+        "name": "Stop"
+      },
+      "thread_archive": {
+        "name": "Archive"
+      },
+      "thread_accept": {
+        "name": "Approve request"
+      },
+      "thread_decline": {
+        "name": "Decline request"
+      },
+      "task_run": {
+        "name": "Run {task} now"
+      }
+    },
+    "event": {
+      "activity": {
+        "name": "Session activity",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "thread_started": "Session started",
+              "thread_completed": "Session completed",
+              "thread_failed": "Session failed",
+              "thread_interrupted": "Session interrupted",
+              "request_pending": "Input requested"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "No T3 Code server is loaded."
+    },
+    "unknown_entry": {
+      "message": "Config entry {entry_id} is not a loaded T3 Code server."
+    },
+    "unknown_thread": {
+      "message": "Thread {thread_id} was not found."
+    },
+    "unknown_project": {
+      "message": "Project {project} was not found (use its id, name or folder)."
+    },
+    "command_failed": {
+      "message": "T3 Code refused the command: {error}"
+    },
+    "no_pending_request": {
+      "message": "Thread {thread_id} has no pending request."
+    },
+    "provider_required": {
+      "message": "Pass a provider together with the model."
+    },
+    "model_required": {
+      "message": "The project has no default model; pass provider and model."
+    }
+  },
+  "services": {
+    "send_message": {
+      "name": "Send message",
+      "description": "Send a message to a session. A busy session gets it as its next turn.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Text for the agent."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "queue: after the current run; steer: inject into the current run; interrupt: restart the current run with it."
+        }
+      }
+    },
+    "start_thread": {
+      "name": "Start session",
+      "description": "Start a new session in a project.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "project": {
+          "name": "Project",
+          "description": "Project id, name or folder."
+        },
+        "message": {
+          "name": "Message",
+          "description": "First message for the agent."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Session title. Generated when omitted."
+        },
+        "provider": {
+          "name": "Provider",
+          "description": "Provider instance id, e.g. claudeAgent or codex."
+        },
+        "model": {
+          "name": "Model",
+          "description": "Model slug. Defaults to the project's (or latest session's) model."
+        },
+        "runtime_mode": {
+          "name": "Runtime mode",
+          "description": "How much the agent may do without asking."
+        },
+        "interaction_mode": {
+          "name": "Interaction mode",
+          "description": "default or plan."
+        },
+        "worktree_base": {
+          "name": "Worktree base",
+          "description": "Run in a new git worktree from this branch/ref."
+        },
+        "branch": {
+          "name": "Branch",
+          "description": "Branch name for the new worktree."
+        }
+      }
+    },
+    "stop_thread": {
+      "name": "Stop session",
+      "description": "Stop a running session.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Kill the run if it ignores Stop."
+        }
+      }
+    },
+    "respond_request": {
+      "name": "Respond to request",
+      "description": "Approve or decline a pending request, or answer a question.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        },
+        "request_id": {
+          "name": "Request ID",
+          "description": "Defaults to the thread's pending request."
+        },
+        "decision": {
+          "name": "Decision",
+          "description": "accept, acceptForSession, acceptAlways, decline or cancel."
+        },
+        "feedback": {
+          "name": "Feedback",
+          "description": "Optional note for the agent."
+        },
+        "answers": {
+          "name": "Answers",
+          "description": "Answers for a user-input question, keyed by question id."
+        }
+      }
+    },
+    "settle_thread": {
+      "name": "Settle session",
+      "description": "Move a session out of the inbox.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "unsettle_thread": {
+      "name": "Unsettle session",
+      "description": "Move a session back to the inbox.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "archive_thread": {
+      "name": "Archive session",
+      "description": "Archive a session.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "unarchive_thread": {
+      "name": "Unarchive session",
+      "description": "Restore an archived session.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "pin_thread": {
+      "name": "Pin session",
+      "description": "Pin a session.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "unpin_thread": {
+      "name": "Unpin session",
+      "description": "Unpin a session.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "snooze_thread": {
+      "name": "Snooze session",
+      "description": "Hide a session from the inbox until a time.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        },
+        "until": {
+          "name": "Until",
+          "description": "When the session comes back."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Snooze for this long (default 1 hour)."
+        }
+      }
+    },
+    "unsnooze_thread": {
+      "name": "Unsnooze session",
+      "description": "Bring a snoozed session back.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "mark_unread": {
+      "name": "Mark unread",
+      "description": "Mark a session as unread.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "thread_id": {
+          "name": "Thread ID",
+          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+        }
+      }
+    },
+    "run_scheduled_task": {
+      "name": "Run scheduled task",
+      "description": "Run a scheduled task now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "task_id": {
+          "name": "Task ID",
+          "description": "Scheduled task id."
+        }
+      }
+    },
+    "set_scheduled_task_enabled": {
+      "name": "Enable scheduled task",
+      "description": "Enable or disable a scheduled task.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "task_id": {
+          "name": "Task ID",
+          "description": "Scheduled task id."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Whether the task runs on its schedule."
+        }
+      }
+    },
+    "get_threads": {
+      "name": "Get sessions",
+      "description": "List sessions with their state.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "T3 Code config entry, when you have more than one."
+        },
+        "project": {
+          "name": "Project",
+          "description": "Only this project (id, name or folder)."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Only these statuses."
+        }
+      }
+    }
+  }
+}

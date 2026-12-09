@@ -1,0 +1,22 @@
+{
+  "domain": "t3code",
+  "name": "T3 Code",
+  "after_dependencies": [
+    "frontend",
+    "recorder"
+  ],
+  "codeowners": [
+    "@msalexms"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/msalexms/t3code-ha",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/msalexms/t3code-ha/issues",
+  "loggers": [
+    "custom_components.t3code"
+  ],
+  "requirements": [],
+  "version": "1.0.0"
+}

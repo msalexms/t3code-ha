@@ -1,0 +1,655 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "T3 Code",
+        "description": "Conecta con un servidor de T3 Code. En el equipo donde corre T3 Code, crea un token con:\n\n`{command}`\n\nSi Home Assistant está en otra máquina, haz que T3 Code acepte conexiones de la red local (`t3 serve --lan` o Ajustes → Conexiones) y usa su IP, p. ej. `http://192.168.1.10:3773`.",
+        "data": {
+          "url": "URL del servidor",
+          "token": "Token de acceso",
+          "verify_ssl": "Verificar certificado SSL"
+        },
+        "data_description": {
+          "url": "Dirección del servidor de T3 Code, con el puerto (3773 por defecto).",
+          "token": "Token bearer que imprime `t3 auth session issue`."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reautenticar T3 Code",
+        "description": "El token de {url} ya no es válido. Crea uno nuevo con `t3 auth session issue` y pégalo aquí.",
+        "data": {
+          "token": "Token de acceso"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigurar T3 Code",
+        "data": {
+          "url": "URL del servidor",
+          "token": "Token de acceso",
+          "verify_ssl": "Verificar certificado SSL"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se puede conectar con T3 Code. Revisa la URL y que acepte conexiones de la red local.",
+      "invalid_auth": "El token fue rechazado (caducado, revocado o mal copiado).",
+      "missing_scope": "El token necesita al menos el scope orchestration:read.",
+      "unknown": "Error inesperado"
+    },
+    "abort": {
+      "already_configured": "Este servidor de T3 Code ya está configurado",
+      "reauth_successful": "Reautenticación correcta",
+      "reconfigure_successful": "Reconfiguración correcta"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de T3 Code",
+        "data": {
+          "thread_entities": "Dispositivos por sesión",
+          "project_devices": "Dispositivos por proyecto",
+          "include_subagents": "Contar subagentes como sesiones",
+          "usage": "Sensores de uso y coste",
+          "scan_interval": "Intervalo de sondeo de equipo, proveedores y uso"
+        },
+        "data_description": {
+          "thread_entities": "Qué sesiones tienen su propio dispositivo con estado, interruptores y botones.",
+          "scan_interval": "Los contadores de sesiones llegan en tiempo real; esto solo afecta a los datos sondeados."
+        }
+      }
+    }
+  },
+  "selector": {
+    "thread_entities": {
+      "options": {
+        "none": "Ninguna",
+        "pinned": "Sesiones fijadas",
+        "inbox": "Sesiones en bandeja y fijadas",
+        "all": "Todas las sesiones listadas"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "activity": {
+        "name": "Actividad",
+        "state": {
+          "waiting_input": "Esperando respuesta",
+          "running": "Trabajando",
+          "idle": "Inactivo"
+        }
+      },
+      "running_sessions": {
+        "name": "Sesiones en ejecución"
+      },
+      "waiting_sessions": {
+        "name": "Sesiones esperando respuesta"
+      },
+      "stopped_sessions": {
+        "name": "Sesiones paradas"
+      },
+      "total_sessions": {
+        "name": "Sesiones"
+      },
+      "inbox_sessions": {
+        "name": "Sesiones en bandeja"
+      },
+      "failed_sessions": {
+        "name": "Sesiones fallidas"
+      },
+      "interrupted_sessions": {
+        "name": "Sesiones interrumpidas"
+      },
+      "completed_sessions": {
+        "name": "Sesiones completadas"
+      },
+      "queued_sessions": {
+        "name": "Sesiones en cola"
+      },
+      "pending_requests": {
+        "name": "Solicitudes pendientes"
+      },
+      "pending_approvals": {
+        "name": "Aprobaciones pendientes"
+      },
+      "pending_questions": {
+        "name": "Preguntas pendientes"
+      },
+      "background_tasks": {
+        "name": "Tareas en segundo plano"
+      },
+      "subagents_running": {
+        "name": "Subagentes en ejecución"
+      },
+      "pinned_sessions": {
+        "name": "Sesiones fijadas"
+      },
+      "snoozed_sessions": {
+        "name": "Sesiones pospuestas"
+      },
+      "usage_limited_sessions": {
+        "name": "Sesiones con límite de uso"
+      },
+      "guest_messages": {
+        "name": "Mensajes de invitados pendientes"
+      },
+      "projects": {
+        "name": "Proyectos"
+      },
+      "open_pull_requests": {
+        "name": "PRs abiertas"
+      },
+      "last_activity": {
+        "name": "Última actividad"
+      },
+      "latest_thread": {
+        "name": "Última sesión"
+      },
+      "scheduled_tasks": {
+        "name": "Tareas programadas"
+      },
+      "next_scheduled_run": {
+        "name": "Próxima ejecución programada"
+      },
+      "providers_ready": {
+        "name": "Proveedores listos"
+      },
+      "cpu": {
+        "name": "CPU del equipo"
+      },
+      "memory_used": {
+        "name": "Memoria usada del equipo"
+      },
+      "memory_available": {
+        "name": "Memoria disponible del equipo"
+      },
+      "database_size": {
+        "name": "Tamaño de la base de datos"
+      },
+      "server_version": {
+        "name": "Versión del servidor"
+      },
+      "token_expires": {
+        "name": "Caducidad del token"
+      },
+      "cost_today": {
+        "name": "Coste hoy"
+      },
+      "tokens_today": {
+        "name": "Tokens hoy"
+      },
+      "cost_month": {
+        "name": "Coste este mes"
+      },
+      "cost_month_projected": {
+        "name": "Previsión de coste del mes"
+      },
+      "cost_daily_average": {
+        "name": "Coste medio diario"
+      },
+      "tokens_month": {
+        "name": "Tokens este mes"
+      },
+      "project_running": {
+        "name": "Sesiones en ejecución"
+      },
+      "project_total": {
+        "name": "Sesiones"
+      },
+      "project_waiting_input": {
+        "name": "Sesiones esperando respuesta"
+      },
+      "project_inbox": {
+        "name": "Sesiones en bandeja"
+      },
+      "thread_status": {
+        "name": "Estado",
+        "state": {
+          "idle": "Inactivo",
+          "preparing": "Preparando",
+          "queued": "En cola",
+          "starting": "Iniciando",
+          "running": "En ejecución",
+          "waiting": "Esperando",
+          "completed": "Completado",
+          "interrupted": "Interrumpido",
+          "failed": "Fallido",
+          "cancelled": "Cancelado",
+          "rolled_back": "Revertido"
+        }
+      },
+      "thread_last_message": {
+        "name": "Último mensaje"
+      },
+      "thread_updated": {
+        "name": "Última actualización"
+      },
+      "provider_status": {
+        "name": "Proveedor {provider}",
+        "state": {
+          "ready": "Listo",
+          "warning": "Advertencia",
+          "error": "Error",
+          "disabled": "Desactivado"
+        }
+      },
+      "task_last_run": {
+        "name": "Última ejecución de {task}",
+        "state": {
+          "never": "Nunca ejecutada",
+          "running": "En ejecución",
+          "succeeded": "Correcta",
+          "failed": "Fallida"
+        }
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Conectado"
+      },
+      "running": {
+        "name": "Trabajando"
+      },
+      "needs_attention": {
+        "name": "Requiere atención"
+      },
+      "failed": {
+        "name": "Sesiones fallidas en bandeja"
+      },
+      "usage_limited": {
+        "name": "Límite de uso alcanzado"
+      },
+      "providers_problem": {
+        "name": "Problema con proveedores"
+      },
+      "project_active": {
+        "name": "Trabajando"
+      },
+      "thread_running": {
+        "name": "En ejecución"
+      },
+      "thread_needs_input": {
+        "name": "Requiere respuesta"
+      }
+    },
+    "switch": {
+      "thread_pinned": {
+        "name": "Fijado"
+      },
+      "thread_settled": {
+        "name": "Resuelto"
+      },
+      "task_enabled": {
+        "name": "Tarea {task}"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Actualizar"
+      },
+      "reconnect": {
+        "name": "Reconectar"
+      },
+      "thread_stop": {
+        "name": "Detener"
+      },
+      "thread_archive": {
+        "name": "Archivar"
+      },
+      "thread_accept": {
+        "name": "Aprobar solicitud"
+      },
+      "thread_decline": {
+        "name": "Rechazar solicitud"
+      },
+      "task_run": {
+        "name": "Ejecutar {task} ahora"
+      }
+    },
+    "event": {
+      "activity": {
+        "name": "Actividad de sesiones",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "thread_started": "Sesión iniciada",
+              "thread_completed": "Sesión completada",
+              "thread_failed": "Sesión fallida",
+              "thread_interrupted": "Sesión interrumpida",
+              "request_pending": "Solicitud pendiente"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "No hay ningún servidor de T3 Code cargado."
+    },
+    "unknown_entry": {
+      "message": "La entrada {entry_id} no es un servidor de T3 Code cargado."
+    },
+    "unknown_thread": {
+      "message": "No se encontró el hilo {thread_id}."
+    },
+    "unknown_project": {
+      "message": "No se encontró el proyecto {project} (usa su id, nombre o carpeta)."
+    },
+    "command_failed": {
+      "message": "T3 Code rechazó el comando: {error}"
+    },
+    "no_pending_request": {
+      "message": "El hilo {thread_id} no tiene solicitudes pendientes."
+    },
+    "provider_required": {
+      "message": "Indica un proveedor junto con el modelo."
+    },
+    "model_required": {
+      "message": "El proyecto no tiene modelo por defecto; indica proveedor y modelo."
+    }
+  },
+  "services": {
+    "send_message": {
+      "name": "Enviar mensaje",
+      "description": "Envía un mensaje a una sesión. Si está ocupada lo recibe en su siguiente turno.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        },
+        "message": {
+          "name": "Mensaje",
+          "description": "Texto para el agente."
+        },
+        "mode": {
+          "name": "Modo",
+          "description": "queue: después de la ejecución actual; steer: inyectar en la actual; interrupt: reiniciar la actual con el mensaje."
+        }
+      }
+    },
+    "start_thread": {
+      "name": "Iniciar sesión",
+      "description": "Inicia una nueva sesión en un proyecto.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "project": {
+          "name": "Proyecto",
+          "description": "Id, nombre o carpeta del proyecto."
+        },
+        "message": {
+          "name": "Mensaje",
+          "description": "Primer mensaje para el agente."
+        },
+        "title": {
+          "name": "Título",
+          "description": "Título de la sesión. Se genera si no se indica."
+        },
+        "provider": {
+          "name": "Proveedor",
+          "description": "Id de la instancia de proveedor, p. ej. claudeAgent o codex."
+        },
+        "model": {
+          "name": "Modelo",
+          "description": "Modelo. Por defecto el del proyecto (o de la última sesión)."
+        },
+        "runtime_mode": {
+          "name": "Modo de ejecución",
+          "description": "Cuánto puede hacer el agente sin preguntar."
+        },
+        "interaction_mode": {
+          "name": "Modo de interacción",
+          "description": "default o plan."
+        },
+        "worktree_base": {
+          "name": "Base del worktree",
+          "description": "Ejecutar en un nuevo worktree de git desde esta rama/ref."
+        },
+        "branch": {
+          "name": "Rama",
+          "description": "Nombre de rama para el nuevo worktree."
+        }
+      }
+    },
+    "stop_thread": {
+      "name": "Detener sesión",
+      "description": "Detiene una sesión en ejecución.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        },
+        "force": {
+          "name": "Forzar",
+          "description": "Mata la ejecución si ignora la orden de parar."
+        }
+      }
+    },
+    "respond_request": {
+      "name": "Responder solicitud",
+      "description": "Aprueba o rechaza una solicitud pendiente, o responde una pregunta.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        },
+        "request_id": {
+          "name": "ID de solicitud",
+          "description": "Por defecto la solicitud pendiente del hilo."
+        },
+        "decision": {
+          "name": "Decisión",
+          "description": "accept, acceptForSession, acceptAlways, decline o cancel."
+        },
+        "feedback": {
+          "name": "Comentario",
+          "description": "Nota opcional para el agente."
+        },
+        "answers": {
+          "name": "Respuestas",
+          "description": "Respuestas a una pregunta, por id de pregunta."
+        }
+      }
+    },
+    "settle_thread": {
+      "name": "Resolver sesión",
+      "description": "Saca una sesión de la bandeja.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "unsettle_thread": {
+      "name": "Devolver a bandeja",
+      "description": "Devuelve una sesión a la bandeja.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "archive_thread": {
+      "name": "Archivar sesión",
+      "description": "Archiva una sesión.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "unarchive_thread": {
+      "name": "Desarchivar sesión",
+      "description": "Restaura una sesión archivada.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "pin_thread": {
+      "name": "Fijar sesión",
+      "description": "Fija una sesión.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "unpin_thread": {
+      "name": "Desfijar sesión",
+      "description": "Desfija una sesión.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "snooze_thread": {
+      "name": "Posponer sesión",
+      "description": "Oculta una sesión de la bandeja hasta una hora.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        },
+        "until": {
+          "name": "Hasta",
+          "description": "Cuándo vuelve la sesión."
+        },
+        "duration": {
+          "name": "Duración",
+          "description": "Posponer durante este tiempo (por defecto 1 hora)."
+        }
+      }
+    },
+    "unsnooze_thread": {
+      "name": "Reactivar sesión",
+      "description": "Recupera una sesión pospuesta.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "mark_unread": {
+      "name": "Marcar como no leída",
+      "description": "Marca una sesión como no leída.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "thread_id": {
+          "name": "ID del hilo",
+          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+        }
+      }
+    },
+    "run_scheduled_task": {
+      "name": "Ejecutar tarea programada",
+      "description": "Ejecuta ahora una tarea programada.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "task_id": {
+          "name": "ID de tarea",
+          "description": "Id de la tarea programada."
+        }
+      }
+    },
+    "set_scheduled_task_enabled": {
+      "name": "Activar tarea programada",
+      "description": "Activa o desactiva una tarea programada.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "task_id": {
+          "name": "ID de tarea",
+          "description": "Id de la tarea programada."
+        },
+        "enabled": {
+          "name": "Activada",
+          "description": "Si la tarea se ejecuta según su programación."
+        }
+      }
+    },
+    "get_threads": {
+      "name": "Obtener sesiones",
+      "description": "Lista las sesiones con su estado.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Servidor",
+          "description": "Entrada de T3 Code, si tienes más de una."
+        },
+        "project": {
+          "name": "Proyecto",
+          "description": "Solo este proyecto (id, nombre o carpeta)."
+        },
+        "status": {
+          "name": "Estado",
+          "description": "Solo estos estados."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,749 @@
+"""Live state for a T3 Code environment.
+
+The thread list is pushed by ``orchestration.subscribeShell`` over the RPC
+socket, so session counts update instantly. Host resources, provider health and
+usage are polled on ``scan_interval``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from calendar import monthrange
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+import logging
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import T3CodeAuthError, T3CodeClient, T3CodeError
+from .statistics import async_import_daily_cost
+from .const import (
+    ACTIVE_STATUSES,
+    APPROVAL_KINDS,
+    CONF_INCLUDE_SUBAGENTS,
+    CONF_SCAN_INTERVAL,
+    CONF_USAGE,
+    CONFIG_REFRESH_INTERVAL,
+    COST_HISTORY_DAYS,
+    DEFAULT_INCLUDE_SUBAGENTS,
+    DEFAULT_SCAN_INTERVAL,
+    DEFAULT_USAGE,
+    DOMAIN,
+    EVENT_REQUEST_PENDING,
+    EVENT_REQUEST_RESOLVED,
+    EVENT_THREAD_FINISHED,
+    EVENT_THREAD_STARTED,
+    EVENT_THREAD_STATUS_CHANGED,
+    EVENT_TYPE_COMPLETED,
+    EVENT_TYPE_FAILED,
+    EVENT_TYPE_INTERRUPTED,
+    EVENT_TYPE_REQUEST,
+    EVENT_TYPE_STARTED,
+    SIGNAL_THREAD_EVENT,
+    STATUS_CANCELLED,
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_INTERRUPTED,
+    STATUS_ROLLED_BACK,
+    STATUS_WAITING,
+    USAGE_REFRESH_INTERVAL,
+)
+
+if TYPE_CHECKING:
+    from . import T3CodeConfigEntry
+
+_LOGGER = logging.getLogger(__name__)
+
+RECONNECT_MIN = 5
+RECONNECT_MAX = 120
+PUSH_DEBOUNCE = 0.5
+
+
+def parse_time(value: Any) -> datetime | None:
+    """Parse an ISO timestamp from the server."""
+    if not value or not isinstance(value, str):
+        return None
+    return dt_util.parse_datetime(value)
+
+
+def is_subagent(thread: dict[str, Any]) -> bool:
+    """Subagents and side chats live inside their parent thread."""
+    lineage = thread.get("lineage") or {}
+    return lineage.get("relationshipToParent") == "subagent" or bool(lineage.get("sideChat"))
+
+
+def is_settled(thread: dict[str, Any]) -> bool:
+    """Whether the thread was moved out of the inbox."""
+    if thread.get("settledOverride") == "active":
+        return False
+    return thread.get("settledOverride") == "settled" or thread.get("settledAt") is not None
+
+
+def is_snoozed(thread: dict[str, Any], now: datetime) -> bool:
+    """Whether the thread is snoozed right now."""
+    until = parse_time(thread.get("snoozedUntil"))
+    return until is not None and until > now
+
+
+def needs_input(thread: dict[str, Any]) -> bool:
+    """A run is blocked on an answer from the user."""
+    request = thread.get("pendingRuntimeRequest")
+    if request and request.get("blocking", True):
+        return True
+    return thread.get("status") == STATUS_WAITING and not thread.get("blockedOnThreadWait")
+
+
+@dataclass
+class T3CodeData:
+    """Everything the entities read."""
+
+    connected: bool = False
+    synced: bool = False
+    sequence: int | None = None
+    threads: dict[str, dict[str, Any]] = field(default_factory=dict)
+    archived: dict[str, dict[str, Any]] = field(default_factory=dict)
+    projects: dict[str, dict[str, Any]] = field(default_factory=dict)
+    older_settled: dict[str, int] = field(default_factory=dict)
+    scheduled_tasks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    tasks_loaded: bool = False
+    time_zone: str | None = None
+    environment: dict[str, Any] = field(default_factory=dict)
+    providers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    providers_loaded: bool = False
+    host: dict[str, Any] = field(default_factory=dict)
+    database: dict[str, Any] = field(default_factory=dict)
+    usage_today: dict[str, Any] = field(default_factory=dict)
+    usage_month: dict[str, Any] = field(default_factory=dict)
+    session: dict[str, Any] = field(default_factory=dict)
+    last_event: datetime | None = None
+    disconnect_reason: str | None = None
+
+
+@dataclass
+class ThreadStats:
+    """Aggregated counters for a set of threads."""
+
+    total: int = 0
+    running: int = 0
+    waiting_input: int = 0
+    stopped: int = 0
+    idle: int = 0
+    completed: int = 0
+    failed: int = 0
+    interrupted: int = 0
+    queued: int = 0
+    inbox: int = 0
+    settled: int = 0
+    pinned: int = 0
+    snoozed: int = 0
+    pending_requests: int = 0
+    pending_approvals: int = 0
+    pending_questions: int = 0
+    background_tasks: int = 0
+    subagents_running: int = 0
+    usage_limited: int = 0
+    guest_messages: int = 0
+    proposed_plans: int = 0
+    by_status: Counter[str] = field(default_factory=Counter)
+    by_provider: Counter[str] = field(default_factory=Counter)
+    running_by_provider: Counter[str] = field(default_factory=Counter)
+
+
+def compute_stats(
+    threads: list[dict[str, Any]], *, include_subagents: bool
+) -> ThreadStats:
+    """Count threads by state."""
+    stats = ThreadStats()
+    now = dt_util.utcnow()
+    for thread in threads:
+        status = thread.get("status") or "idle"
+        sub = is_subagent(thread)
+        if sub and status in ACTIVE_STATUSES:
+            stats.subagents_running += 1
+        if sub and not include_subagents:
+            continue
+        stats.total += 1
+        stats.by_status[status] += 1
+        provider = thread.get("providerInstanceId") or "unknown"
+        stats.by_provider[provider] += 1
+        if status in ACTIVE_STATUSES:
+            stats.running += 1
+            stats.running_by_provider[provider] += 1
+        else:
+            stats.stopped += 1
+        if status == "idle":
+            stats.idle += 1
+        elif status == STATUS_COMPLETED:
+            stats.completed += 1
+        elif status in (STATUS_FAILED, STATUS_ROLLED_BACK):
+            stats.failed += 1
+        elif status in (STATUS_INTERRUPTED, STATUS_CANCELLED):
+            stats.interrupted += 1
+        elif status == "queued":
+            stats.queued += 1
+        if needs_input(thread):
+            stats.waiting_input += 1
+        request = thread.get("pendingRuntimeRequest")
+        if request:
+            stats.pending_requests += 1
+            if request.get("kind") in APPROVAL_KINDS:
+                stats.pending_approvals += 1
+            else:
+                stats.pending_questions += 1
+        if is_settled(thread):
+            stats.settled += 1
+        elif not sub:
+            stats.inbox += 1
+        if thread.get("pinnedAt"):
+            stats.pinned += 1
+        if is_snoozed(thread, now):
+            stats.snoozed += 1
+        stats.background_tasks += len(thread.get("pendingBackgroundTasks") or [])
+        if thread.get("lastErrorClass") == "usage_limit" or thread.get("usageLimitResetAt"):
+            stats.usage_limited += 1
+        stats.guest_messages += int(thread.get("pendingGuestMessageCount") or 0)
+        if thread.get("hasActionableProposedPlan"):
+            stats.proposed_plans += 1
+    return stats
+
+
+def summarize_usage(summary: dict[str, Any] | None) -> dict[str, Any]:
+    """Collapse usage buckets into totals."""
+    if not summary:
+        return {}
+    cost = 0.0
+    savings = 0.0
+    input_tokens = 0
+    output_tokens = 0
+    cache_read = 0
+    cache_write = 0
+    sessions = 0
+    by_model: Counter[str] = Counter()
+    by_provider: Counter[str] = Counter()
+    by_day: Counter[str] = Counter()
+    tokens_by_day: Counter[str] = Counter()
+    for bucket in summary.get("buckets") or []:
+        totals = bucket.get("totals") or {}
+        bucket_cost = float(bucket.get("costUsd") or 0)
+        cost += bucket_cost
+        savings += float(bucket.get("cacheSavingsUsd") or 0)
+        bucket_tokens = 0
+        for key in (
+            "uncachedInputTokens",
+            "cachedInputTokens",
+            "cacheCreationTokens",
+            "outputTokens",
+        ):
+            bucket_tokens += int(totals.get(key) or 0)
+        input_tokens += int(totals.get("uncachedInputTokens") or 0)
+        cache_read += int(totals.get("cachedInputTokens") or 0)
+        cache_write += int(totals.get("cacheCreationTokens") or 0)
+        output_tokens += int(totals.get("outputTokens") or 0)
+        sessions += int(bucket.get("sessions") or 0)
+        by_model[str(bucket.get("model"))] += bucket_cost
+        by_provider[str(bucket.get("provider"))] += bucket_cost
+        if day := bucket.get("day"):
+            by_day[day] += bucket_cost
+            tokens_by_day[day] += bucket_tokens
+    sources = summary.get("sources") or []
+    prompt_tokens = input_tokens + cache_read + cache_write
+    average = projected = None
+    since, until = summary.get("sinceDay"), summary.get("untilDay")
+    try:
+        first = date.fromisoformat(since)
+        last = date.fromisoformat(until)
+    except (TypeError, ValueError):
+        first = last = None
+    if first and last and last >= first:
+        elapsed = (last - first).days + 1
+        average = round(cost / elapsed, 2)
+        if first.day == 1:
+            month_days = monthrange(first.year, first.month)[1]
+            projected = round(average * month_days, 2)
+    return {
+        "cost_usd": round(cost, 4),
+        "cache_savings_usd": round(savings, 4),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read,
+        "cache_write_tokens": cache_write,
+        "total_tokens": input_tokens + output_tokens + cache_read + cache_write,
+        "sessions": sum(int(s.get("distinctSessions") or 0) for s in sources) or sessions,
+        "cost_by_model": {k: round(v, 4) for k, v in by_model.most_common()},
+        "cost_by_provider": {k: round(v, 4) for k, v in by_provider.most_common()},
+        "cost_by_day": {k: round(by_day[k], 2) for k in sorted(by_day)},
+        "tokens_by_day": {k: tokens_by_day[k] for k in sorted(tokens_by_day)},
+        "average_daily_usd": average,
+        "projected_usd": projected,
+        "cache_hit_ratio": round(cache_read / prompt_tokens, 3) if prompt_tokens else None,
+        "since": summary.get("sinceDay"),
+        "until": summary.get("untilDay"),
+        "pricing": (summary.get("pricing") or {}).get("status"),
+        "read_at": summary.get("readAt"),
+    }
+
+
+class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
+    """Keeps the socket open and owns the T3 Code state."""
+
+    config_entry: T3CodeConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: T3CodeConfigEntry, client: T3CodeClient
+    ) -> None:
+        """Initialize."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(
+                seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            ),
+        )
+        self.client = client
+        self.data = T3CodeData()
+        self._conn_task: asyncio.Task[None] | None = None
+        self._stopping = False
+        self._push_handle: asyncio.TimerHandle | None = None
+        self._config_fetched_at: datetime | None = None
+        self._usage_fetched_at: datetime | None = None
+        self._cost_history_imported = False
+        self._has_snapshot = False
+        self._first_sync = asyncio.Event()
+        self._stats_cache: dict[str | None, ThreadStats] = {}
+
+    # ----------------------------------------------------------- options
+
+    @property
+    def include_subagents(self) -> bool:
+        """Whether subagent threads count as sessions."""
+        return self.config_entry.options.get(
+            CONF_INCLUDE_SUBAGENTS, DEFAULT_INCLUDE_SUBAGENTS
+        )
+
+    @property
+    def environment_id(self) -> str | None:
+        """The environment id, used in thread links."""
+        return self.data.environment.get("environmentId")
+
+    def thread_url(self, thread_id: str) -> str:
+        """Link that opens the thread in the T3 Code web UI."""
+        env = self.environment_id
+        if env:
+            return f"{self.client.base_url}/{env}/{thread_id}"
+        return self.client.base_url
+
+    def stats(self, project_id: str | None = None) -> ThreadStats:
+        """Thread counters, optionally for one project (cached per update)."""
+        if (cached := self._stats_cache.get(project_id)) is not None:
+            return cached
+        threads = self.data.threads.values()
+        if project_id is not None:
+            threads = [t for t in threads if t.get("projectId") == project_id]
+        stats = compute_stats(list(threads), include_subagents=self.include_subagents)
+        self._stats_cache[project_id] = stats
+        return stats
+
+    @callback
+    def async_update_listeners(self) -> None:
+        """Drop cached counters before entities read them."""
+        self._stats_cache.clear()
+        super().async_update_listeners()
+
+    def project_name(self, project_id: str | None) -> str | None:
+        """Project title."""
+        project = self.data.projects.get(project_id or "")
+        return project.get("title") if project else None
+
+    # --------------------------------------------------------- lifecycle
+
+    async def async_start(self) -> None:
+        """Connect and wait (briefly) for the first snapshot."""
+        await self.client.async_get_auth_session()
+        self._conn_task = self.config_entry.async_create_background_task(
+            self.hass, self._connection_loop(), name=f"{DOMAIN} connection"
+        )
+        try:
+            async with asyncio.timeout(60):
+                await self._first_sync.wait()
+        except TimeoutError:
+            _LOGGER.warning("T3 Code did not send its first snapshot within 60s")
+
+    async def async_stop(self) -> None:
+        """Close the connection."""
+        self._stopping = True
+        if self._push_handle:
+            self._push_handle.cancel()
+        if self._conn_task:
+            self._conn_task.cancel()
+        await self.client.async_disconnect()
+
+    async def _connection_loop(self) -> None:
+        delay = RECONNECT_MIN
+        while not self._stopping:
+            try:
+                await self.client.async_connect()
+                await self._subscribe()
+                delay = RECONNECT_MIN
+                self.data.connected = True
+                self.data.disconnect_reason = None
+                self._schedule_push(immediate=True)
+                await self.client.async_wait_closed()
+                self.data.disconnect_reason = self.client.disconnect_reason
+            except asyncio.CancelledError:
+                raise
+            except T3CodeAuthError as err:
+                _LOGGER.error("T3 Code rejected the token: %s", err)
+                self.data.connected = False
+                self.data.disconnect_reason = str(err)
+                self._schedule_push(immediate=True)
+                self._first_sync.set()
+                self.config_entry.async_start_reauth(self.hass)
+                return
+            except T3CodeError as err:
+                self.data.disconnect_reason = str(err)
+                _LOGGER.debug("T3 Code connection failed: %s", err)
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Unexpected error in the T3 Code connection")
+            if self._stopping:
+                return
+            was_connected = self.data.connected
+            if was_connected:
+                _LOGGER.info(
+                    "Lost connection to T3 Code (%s); reconnecting",
+                    self.data.disconnect_reason,
+                )
+            self.data.connected = False
+            self.data.synced = False
+            self._schedule_push(immediate=True)
+            self._first_sync.set()
+            if was_connected:
+                # A drop after a good session: retry right away once.
+                await asyncio.sleep(1)
+                continue
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RECONNECT_MAX)
+
+    async def _subscribe(self) -> None:
+        await self.client.async_subscribe(
+            "orchestration.subscribeShell",
+            {"omitOlderSettled": True, "requestCompletionMarker": True},
+            self._on_shell_items,
+        )
+        await self.client.async_subscribe(
+            "scheduledTasks.subscribe", {}, self._on_scheduled_tasks
+        )
+        # Static info and polled data right away on (re)connect.
+        self._config_fetched_at = None
+        self.hass.async_create_task(self.async_request_refresh())
+
+    # ------------------------------------------------------------- push
+
+    @callback
+    def _schedule_push(self, *, immediate: bool = False) -> None:
+        if immediate:
+            if self._push_handle:
+                self._push_handle.cancel()
+                self._push_handle = None
+            self.async_update_listeners()
+            return
+        if self._push_handle is None:
+            self._push_handle = self.hass.loop.call_later(PUSH_DEBOUNCE, self._flush_push)
+
+    @callback
+    def _flush_push(self) -> None:
+        self._push_handle = None
+        self.async_update_listeners()
+
+    async def _on_shell_items(self, items: list[Any]) -> None:
+        for item in items:
+            kind = item.get("kind")
+            if kind == "snapshot":
+                self._apply_snapshot(item)
+            elif kind == "thread.updated":
+                self._apply_thread(item)
+            elif kind == "thread.removed":
+                bucket = self.data.archived if item.get("location") == "archive" else self.data.threads
+                bucket.pop(item.get("threadId"), None)
+                self._bump(item)
+            elif kind == "project.updated":
+                project = item.get("project") or {}
+                if project.get("id"):
+                    self.data.projects[project["id"]] = project
+                self._bump(item)
+            elif kind == "project.removed":
+                self.data.projects.pop(item.get("projectId"), None)
+                self._bump(item)
+            elif kind == "synchronized":
+                self.data.synced = True
+                self._first_sync.set()
+            elif kind == "snapshot-required":
+                _LOGGER.debug("Server asked for a fresh snapshot; reconnecting")
+                self.hass.async_create_task(self.client.async_disconnect())
+                return
+        self.data.last_event = dt_util.utcnow()
+        self._schedule_push()
+
+    def _bump(self, item: dict[str, Any]) -> None:
+        seq = item.get("sequence")
+        if isinstance(seq, int):
+            self.data.sequence = seq
+
+    def _apply_snapshot(self, item: dict[str, Any]) -> None:
+        snapshot = item.get("snapshot") or {}
+        projects = {p["id"]: p for p in snapshot.get("projects") or [] if p.get("id")}
+        if "resolvedRepositoryIdentityRoots" in item and not snapshot.get("threads"):
+            # A patch that only fills in repository identities.
+            self.data.projects.update(projects)
+            return
+        old_threads = self.data.threads
+        new_threads = {t["id"]: t for t in snapshot.get("threads") or [] if t.get("id")}
+        self.data.threads = new_threads
+        self.data.archived = {
+            t["id"]: t for t in snapshot.get("archivedThreads") or [] if t.get("id")
+        }
+        self.data.projects = projects
+        older = snapshot.get("olderSettled") or {}
+        self.data.older_settled = {
+            c["projectId"]: int(c.get("count") or 0)
+            for c in older.get("counts") or []
+            if c.get("projectId")
+        }
+        self.data.sequence = snapshot.get("snapshotSequence")
+        if self._has_snapshot:
+            # Report what changed while we were away.
+            for thread_id, thread in new_threads.items():
+                self._emit_transitions(old_threads.get(thread_id), thread)
+        self._has_snapshot = True
+        self.data.synced = True
+        self._first_sync.set()
+
+    def _apply_thread(self, item: dict[str, Any]) -> None:
+        thread = item.get("thread") or {}
+        thread_id = thread.get("id")
+        if not thread_id:
+            return
+        self._bump(item)
+        if item.get("location") == "archive" or thread.get("archivedAt"):
+            old = self.data.threads.pop(thread_id, None)
+            self.data.archived[thread_id] = thread
+        else:
+            old = self.data.threads.get(thread_id)
+            self.data.archived.pop(thread_id, None)
+            self.data.threads[thread_id] = thread
+        if self._has_snapshot:
+            self._emit_transitions(old, thread)
+
+    # ----------------------------------------------------------- events
+
+    def _event_data(self, thread: dict[str, Any]) -> dict[str, Any]:
+        latest = thread.get("latestVisibleMessage") or {}
+        return {
+            "entry_id": self.config_entry.entry_id,
+            "thread_id": thread.get("id"),
+            "title": thread.get("title"),
+            "project_id": thread.get("projectId"),
+            "project": self.project_name(thread.get("projectId")),
+            "provider": thread.get("providerInstanceId"),
+            "model": (thread.get("modelSelection") or {}).get("model"),
+            "status": thread.get("status"),
+            "subagent": is_subagent(thread),
+            "last_message": (latest.get("text") or "")[:500] or None,
+            "error": thread.get("lastError"),
+            "url": self.thread_url(thread["id"]),
+        }
+
+    def _emit_transitions(
+        self, old: dict[str, Any] | None, new: dict[str, Any]
+    ) -> None:
+        old_status = (old or {}).get("status")
+        new_status = new.get("status")
+        bus = self.hass.bus
+        base = self._event_data(new)
+        signal = SIGNAL_THREAD_EVENT.format(entry_id=self.config_entry.entry_id)
+
+        if old is not None and old_status != new_status:
+            bus.async_fire(
+                EVENT_THREAD_STATUS_CHANGED,
+                {**base, "old_status": old_status, "new_status": new_status},
+            )
+            was_active = old_status in ACTIVE_STATUSES
+            is_active = new_status in ACTIVE_STATUSES
+            if is_active and not was_active:
+                bus.async_fire(EVENT_THREAD_STARTED, base)
+                async_dispatcher_send(self.hass, signal, EVENT_TYPE_STARTED, base)
+            elif was_active and not is_active:
+                bus.async_fire(EVENT_THREAD_FINISHED, base)
+                event_type = {
+                    STATUS_COMPLETED: EVENT_TYPE_COMPLETED,
+                    STATUS_FAILED: EVENT_TYPE_FAILED,
+                    STATUS_ROLLED_BACK: EVENT_TYPE_FAILED,
+                    STATUS_INTERRUPTED: EVENT_TYPE_INTERRUPTED,
+                    STATUS_CANCELLED: EVENT_TYPE_INTERRUPTED,
+                }.get(new_status or "", EVENT_TYPE_COMPLETED)
+                async_dispatcher_send(self.hass, signal, event_type, base)
+        elif old is None and new_status in ACTIVE_STATUSES:
+            bus.async_fire(EVENT_THREAD_STARTED, base)
+            async_dispatcher_send(self.hass, signal, EVENT_TYPE_STARTED, base)
+
+        old_req = (old or {}).get("pendingRuntimeRequest")
+        new_req = new.get("pendingRuntimeRequest")
+        old_req_id = old_req.get("id") if old_req else None
+        new_req_id = new_req.get("id") if new_req else None
+        if new_req_id and new_req_id != old_req_id:
+            data = {
+                **base,
+                "request_id": new_req_id,
+                "kind": new_req.get("kind"),
+                "blocking": new_req.get("blocking", True),
+                "user_only": new_req.get("userOnly", False),
+            }
+            bus.async_fire(EVENT_REQUEST_PENDING, data)
+            async_dispatcher_send(self.hass, signal, EVENT_TYPE_REQUEST, data)
+        if old_req_id and old_req_id != new_req_id:
+            bus.async_fire(EVENT_REQUEST_RESOLVED, {**base, "request_id": old_req_id})
+
+    async def _on_scheduled_tasks(self, values: list[Any]) -> None:
+        for value in values:
+            if not isinstance(value, dict):
+                continue
+            self.data.scheduled_tasks = {
+                t["id"]: t for t in value.get("tasks") or [] if t.get("id")
+            }
+            self.data.time_zone = value.get("timeZone") or self.data.time_zone
+            self.data.tasks_loaded = True
+        self._schedule_push()
+
+    # ------------------------------------------------------------- poll
+
+    @callback
+    def force_full_refresh(self) -> None:
+        """Make the next poll re-read config and usage too."""
+        self._config_fetched_at = None
+        self._usage_fetched_at = None
+
+    async def _async_update_data(self) -> T3CodeData:
+        """Poll the data that has no push stream."""
+        data = self.data
+        if not self.client.connected:
+            if self._conn_task is None:
+                return data
+            # The socket is reconnecting; check the token so a revoked one triggers reauth.
+            try:
+                data.session = await self.client.async_get_auth_session()
+            except T3CodeAuthError as err:
+                raise ConfigEntryAuthFailed(str(err)) from err
+            except T3CodeError as err:
+                raise UpdateFailed(f"T3 Code is unreachable: {err}") from err
+            return data
+
+        now = dt_util.utcnow()
+        results = await asyncio.gather(
+            self.client.async_call("server.getHostResources"),
+            self.client.async_call("server.getDatabaseStorage"),
+            return_exceptions=True,
+        )
+        if isinstance(results[0], dict):
+            data.host = results[0]
+        if isinstance(results[1], dict):
+            data.database = results[1]
+
+        if (
+            self._config_fetched_at is None
+            or now - self._config_fetched_at > CONFIG_REFRESH_INTERVAL
+        ):
+            await self._refresh_config()
+            self._config_fetched_at = now
+
+        if self.config_entry.options.get(CONF_USAGE, DEFAULT_USAGE) and (
+            self._usage_fetched_at is None
+            or now - self._usage_fetched_at > USAGE_REFRESH_INTERVAL
+        ):
+            await self._refresh_usage()
+            self._usage_fetched_at = now
+        return data
+
+    async def _refresh_config(self) -> None:
+        try:
+            config = await self.client.async_call("server.getConfig", timeout=60)
+            session = await self.client.async_get_auth_session()
+        except T3CodeAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except T3CodeError as err:
+            _LOGGER.debug("Could not read the server config: %s", err)
+            return
+        self.data.session = session
+        self.data.environment = dict(config.get("environment") or {})
+        self.data.environment.pop("capabilities", None)
+        self.data.environment["serverTime"] = config.get("serverTime")
+        providers: dict[str, dict[str, Any]] = {}
+        for provider in config.get("providers") or []:
+            instance = provider.get("instanceId")
+            if not instance:
+                continue
+            providers[instance] = {
+                key: provider.get(key)
+                for key in (
+                    "instanceId",
+                    "driver",
+                    "displayName",
+                    "enabled",
+                    "installed",
+                    "version",
+                    "status",
+                    "message",
+                    "checkedAt",
+                )
+            }
+            auth = provider.get("auth")
+            if isinstance(auth, dict):
+                providers[instance]["auth"] = auth.get("status")
+            providers[instance]["models"] = len(provider.get("models") or [])
+        self.data.providers = providers
+        self.data.providers_loaded = True
+
+    async def _refresh_usage(self) -> None:
+        tz_name = self.data.time_zone or str(self.hass.config.time_zone)
+        today = dt_util.now().date()
+        month_start = today.replace(day=1)
+
+        async def _summary(since: str) -> dict[str, Any] | None:
+            try:
+                return await self.client.async_call(
+                    "server.getUsageSummary",
+                    {
+                        "sinceDay": since,
+                        "untilDay": today.isoformat(),
+                        "timeZone": tz_name,
+                        "provisional": True,
+                    },
+                    timeout=120,
+                )
+            except T3CodeError as err:
+                _LOGGER.debug("Usage summary unavailable: %s", err)
+                return None
+
+        today_summary = await _summary(today.isoformat())
+        if today_summary is not None:
+            self.data.usage_today = summarize_usage(today_summary)
+        month_summary = await _summary(month_start.isoformat())
+        if month_summary is not None:
+            self.data.usage_month = summarize_usage(month_summary)
+        # Daily cost statistics: once per start fill the last COST_HISTORY_DAYS,
+        # afterwards the month summary keeps the current days up to date.
+        history = month_summary
+        if not self._cost_history_imported:
+            history = await _summary((today - timedelta(days=COST_HISTORY_DAYS - 1)).isoformat())
+        if history is not None:
+            try:
+                await async_import_daily_cost(self.hass, self.config_entry.title, history)
+                self._cost_history_imported = True
+            except Exception:  # noqa: BLE001 - charts are a bonus, never break polling
+                _LOGGER.exception("Could not store the daily cost statistics")

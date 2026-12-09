@@ -1,0 +1,170 @@
+send_message:
+  fields:
+    config_entry_id: &entry
+      selector:
+        config_entry:
+          integration: t3code
+    thread_id: &thread
+      required: true
+      example: 4af279d4-cf16-4e35-8d2b-4550a1d45b62
+      selector:
+        text:
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true
+    mode:
+      default: queue
+      selector:
+        select:
+          options:
+            - queue
+            - steer
+            - interrupt
+
+start_thread:
+  fields:
+    config_entry_id: *entry
+    project:
+      required: true
+      example: t3code-ha
+      selector:
+        text:
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true
+    title:
+      selector:
+        text:
+    provider:
+      example: claudeAgent
+      selector:
+        text:
+    model:
+      example: claude-opus-5-5
+      selector:
+        text:
+    runtime_mode:
+      selector:
+        select:
+          options:
+            - approval-required
+            - auto-accept-edits
+            - auto
+            - full-access
+    interaction_mode:
+      default: default
+      selector:
+        select:
+          options:
+            - default
+            - plan
+    worktree_base:
+      example: main
+      selector:
+        text:
+    branch:
+      selector:
+        text:
+
+stop_thread:
+  fields:
+    config_entry_id: *entry
+    thread_id: *thread
+    force:
+      default: false
+      selector:
+        boolean:
+
+respond_request:
+  fields:
+    config_entry_id: *entry
+    thread_id: *thread
+    request_id:
+      selector:
+        text:
+    decision:
+      selector:
+        select:
+          options:
+            - accept
+            - acceptForSession
+            - acceptAlways
+            - decline
+            - cancel
+    feedback:
+      selector:
+        text:
+          multiline: true
+    answers:
+      selector:
+        object:
+
+settle_thread: &thread_only
+  fields:
+    config_entry_id: *entry
+    thread_id: *thread
+unsettle_thread: *thread_only
+archive_thread: *thread_only
+unarchive_thread: *thread_only
+pin_thread: *thread_only
+unpin_thread: *thread_only
+unsnooze_thread: *thread_only
+mark_unread: *thread_only
+
+snooze_thread:
+  fields:
+    config_entry_id: *entry
+    thread_id: *thread
+    until:
+      selector:
+        datetime:
+    duration:
+      selector:
+        duration:
+
+run_scheduled_task:
+  fields:
+    config_entry_id: *entry
+    task_id:
+      required: true
+      selector:
+        text:
+
+set_scheduled_task_enabled:
+  fields:
+    config_entry_id: *entry
+    task_id:
+      required: true
+      selector:
+        text:
+    enabled:
+      required: true
+      selector:
+        boolean:
+
+get_threads:
+  fields:
+    config_entry_id: *entry
+    project:
+      selector:
+        text:
+    status:
+      selector:
+        select:
+          multiple: true
+          options:
+            - idle
+            - preparing
+            - queued
+            - starting
+            - running
+            - waiting
+            - completed
+            - interrupted
+            - failed
+            - cancelled
+            - rolled_back
