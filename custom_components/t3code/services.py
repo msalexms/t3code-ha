@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import T3CodeError, new_id
 from .const import APPROVAL_DECISIONS, DOMAIN
+from .coordinator import is_settled
 
 if TYPE_CHECKING:
     from .coordinator import T3CodeCoordinator
@@ -388,7 +389,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     "model": (thread.get("modelSelection") or {}).get("model"),
                     "branch": thread.get("branch"),
                     "pinned": bool(thread.get("pinnedAt")),
-                    "settled": thread.get("settledAt") is not None,
+                    "settled": is_settled(thread),
                     "pending_request": request,
                     "last_message": (latest.get("text") or "")[:300] or None,
                     "updated_at": thread.get("updatedAt"),

@@ -145,6 +145,10 @@ globalThis.HTMLElement = class HTMLElement {
     this._dispatched.push(ev);
     return true;
   }
+  appendChild(child) {
+    this._children = [...(this._children || []), child];
+    return child;
+  }
 };
 
 globalThis.CustomEvent = class CustomEvent {
@@ -156,6 +160,7 @@ globalThis.CustomEvent = class CustomEvent {
   }
 };
 
+globalThis.document = { createElement: (tag) => new MockElement(tag) };
 globalThis.window = globalThis;
 globalThis.customElements = {
   define(tag, klass) {
@@ -519,12 +524,30 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   // Every card has a visual editor with a title and an instance picker.
   for (const tag of expectedTags) {
     const Card = registry.get(tag);
-    assert.equal(typeof Card.getConfigForm, "function", `${tag} has no visual editor`);
-    const form = Card.getConfigForm();
+    assert.equal(typeof Card.getConfigElement, "function", `${tag} has no visual editor`);
+    const editor = Card.getConfigElement();
+    editor.setConfig({ type: `custom:${tag}` });
+    const form = editor._form;
+    assert(form, `${tag} editor did not create ha-form`);
     const names = JSON.stringify(form.schema);
     assert(names.includes('"title"') && names.includes('"device_id"'), `${tag} editor misses common fields`);
     assert.equal(form.computeLabel({ name: "title" }), "Title");
   }
+
+  // Defaults are shown in the form and left out of the saved config.
+  const Tok = registry.get("t3code-tokens-card");
+  const ed = Tok.getConfigElement();
+  ed.setConfig({ type: "custom:t3code-tokens-card", title: "Mine" });
+  assert.equal(ed._form.data.show_chart, true, "editor should show default-on toggles as on");
+  assert.equal(ed._form.data.days, 30);
+  assert.equal(ed._form.data.period, "month");
+  ed._form.dispatchEvent({
+    type: "value-changed",
+    stopPropagation() {},
+    detail: { value: { ...ed._form.data, show_chart: false, days: 30, title: "" } },
+  });
+  const saved = ed._dispatched.at(-1).detail.config;
+  assert.deepEqual(saved, { type: "custom:t3code-tokens-card", show_chart: false }, JSON.stringify(saved));
 }
 
 {

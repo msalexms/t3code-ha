@@ -51,3 +51,40 @@ async def test_reauth_keeps_url_and_allows_changing_it(hass):
     assert result["reason"] == "reauth_successful"
     assert entry.data["url"] == "http://192.168.1.10:3773"
     assert entry.data["token"] == "new-token"
+
+
+async def test_reconfigure_to_another_server_is_refused(hass):
+    entry = _entry(hass)
+    other = {**INFO, "environment": {"environmentId": "env2"}}
+    with (
+        patch("custom_components.t3code.config_flow._validate", AsyncMock(return_value=other)),
+        patch("custom_components.t3code.async_setup_entry", return_value=True),
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"url": "192.168.1.99:3773", "token": "x", "verify_ssl": True}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_server"
+    assert entry.data["url"] == "http://192.168.1.10:3773"
+    assert entry.data["token"] == "old-token"
+
+
+async def test_legacy_url_unique_id_is_upgraded(hass):
+    entry = MockConfigEntry(
+        domain="t3code",
+        unique_id="http://192.168.1.10:3773",
+        data={"url": "http://192.168.1.10:3773", "token": "old-token", "verify_ssl": True},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.t3code.config_flow._validate", AsyncMock(return_value=INFO)),
+        patch("custom_components.t3code.async_setup_entry", return_value=True),
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"url": "192.168.1.20:3773", "verify_ssl": True}
+        )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.unique_id == "env1"
+    assert entry.data["url"] == "http://192.168.1.20:3773"

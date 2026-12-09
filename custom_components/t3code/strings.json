@@ -43,7 +43,8 @@
     "abort": {
       "already_configured": "This T3 Code server is already configured",
       "reauth_successful": "Reauthentication was successful",
-      "reconfigure_successful": "Reconfiguration was successful"
+      "reconfigure_successful": "Reconfiguration was successful",
+      "wrong_server": "This URL points to a different T3 Code server. To add that server, use Add integration instead."
     }
   },
   "options": {

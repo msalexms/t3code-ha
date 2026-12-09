@@ -145,7 +145,12 @@ class T3CodeClient:
                     raise T3CodeConnectionError(
                         f"HTTP {resp.status} from {path}: {text[:200]}"
                     )
-                return await resp.json(content_type=None)
+                try:
+                    return await resp.json(content_type=None)
+                except ValueError as err:
+                    raise T3CodeConnectionError(
+                        f"{self.base_url} does not look like a T3 Code server"
+                    ) from err
         except (aiohttp.ClientError, TimeoutError) as err:
             raise T3CodeConnectionError(
                 f"Cannot reach {self.base_url}: {err}"
@@ -193,14 +198,15 @@ class T3CodeClient:
             )
         )
         try:
-            self._ws = await self._session.ws_connect(
-                ws_url,
-                ssl=self._ssl,
-                heartbeat=30,
-                max_msg_size=WS_MAX_MSG_SIZE,
-                compress=15,
-                timeout=aiohttp.ClientWSTimeout(ws_close=10),
-            )
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                self._ws = await self._session.ws_connect(
+                    ws_url,
+                    ssl=self._ssl,
+                    heartbeat=30,
+                    max_msg_size=WS_MAX_MSG_SIZE,
+                    compress=15,
+                    timeout=aiohttp.ClientWSTimeout(ws_close=10),
+                )
         except aiohttp.WSServerHandshakeError as err:
             if err.status in (401, 403, 1008):
                 raise T3CodeAuthError(f"WebSocket refused: {err.status}") from err
@@ -331,7 +337,10 @@ class T3CodeClient:
                 )
             self._request_tags.pop(request_id, None)
         elif tag == "Ping":
-            await self._send({"_tag": "Pong"})
+            try:
+                await self._send({"_tag": "Pong"})
+            except T3CodeConnectionError:
+                return
         elif tag == "Pong":
             return
         elif tag in ("Defect", "ClientProtocolError"):

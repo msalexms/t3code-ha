@@ -43,7 +43,8 @@
     "abort": {
       "already_configured": "Este servidor de T3 Code ya está configurado",
       "reauth_successful": "Reautenticación correcta",
-      "reconfigure_successful": "Reconfiguración correcta"
+      "reconfigure_successful": "Reconfiguración correcta",
+      "wrong_server": "Esta URL apunta a otro servidor de T3 Code. Para añadir ese servidor, usa Añadir integración."
     }
   },
   "options": {

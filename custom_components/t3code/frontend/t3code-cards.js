@@ -818,7 +818,23 @@ class T3BaseCard extends HTMLElement {
     this._confirmStopId = null;
     this._confirmTimer = null;
     this._errorMsg = "";
+    this._preview = false;
     this.attachShadow({ mode: "open" });
+  }
+
+  /** True when the card is a thumbnail in Home Assistant's "Add card" picker. */
+  _detectPicker() {
+    let node = this;
+    for (let i = 0; node && i < 25; i++) {
+      if (node.tagName === "HUI-CARD-PICKER") return true;
+      node = node.parentElement || node.getRootNode?.()?.host || null;
+    }
+    return false;
+  }
+
+  /** In the card picker, long lists are cut so the thumbnail stays compact. */
+  _cap(list, previewMax) {
+    return this._preview ? list.slice(0, previewMax) : list;
   }
 
   static getStubConfig() {
@@ -849,6 +865,7 @@ class T3BaseCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._preview = this._detectPicker();
     if (this.needsTicker && !this._ticker) {
       this._ticker = setInterval(() => this._maybeRender(false), 30000);
     }
@@ -887,7 +904,7 @@ class T3BaseCard extends HTMLElement {
     const hub = this._hub();
     const bucket = this.needsTicker ? Math.floor(Date.now() / 30000) : 0;
     const busySig = [...this._busy].sort().join(",");
-    const sig = `${getLang(this._hass)}|${bucket}|${this._confirmStopId || ""}|${busySig}|${this._errorMsg}|${this._signature(hub)}`;
+    const sig = `${getLang(this._hass)}|${this._preview ? "p" : ""}|${bucket}|${this._confirmStopId || ""}|${busySig}|${this._errorMsg}|${this._signature(hub)}`;
     if (!force && sig === this._lastSig) return;
     this._lastSig = sig;
     this._render(hub);
@@ -1099,9 +1116,10 @@ class T3AttentionCard extends T3BaseCard {
     const t = I18N[lang];
     const reqObj = getStateObj(this._hass, hub, "pending_requests");
     const inboxObj = getStateObj(this._hass, hub, "inbox_sessions");
-    const requests = reqObj?.attributes?.requests || [];
-    const failed = (inboxObj?.attributes?.threads || []).filter(
-      (th) => th.status === "failed" || th.status === "rolled_back"
+    const requests = this._cap(reqObj?.attributes?.requests || [], 2);
+    const failed = this._cap(
+      (inboxObj?.attributes?.threads || []).filter((th) => th.status === "failed" || th.status === "rolled_back"),
+      2
     );
     const operate = this._canOperate(hub);
 
@@ -1340,7 +1358,8 @@ class T3StatusCard extends T3BaseCard {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        flex-wrap: wrap;
+        gap: 8px 10px;
       }
 
       .st-thread-title-wrap {
@@ -1348,7 +1367,7 @@ class T3StatusCard extends T3BaseCard {
         align-items: center;
         gap: 9px;
         min-width: 0;
-        flex: 1;
+        flex: 1 1 140px;
       }
 
       .st-thread-title {
@@ -1363,6 +1382,7 @@ class T3StatusCard extends T3BaseCard {
         align-items: center;
         gap: 6px;
         flex-shrink: 0;
+        margin-left: auto;
       }
 
       .st-thread-chips {
@@ -1450,9 +1470,6 @@ class T3StatusCard extends T3BaseCard {
         .st-hero {
           flex-direction: column;
         }
-        .st-thread-top {
-          flex-wrap: wrap;
-        }
       }
     `;
   }
@@ -1500,7 +1517,7 @@ class T3StatusCard extends T3BaseCard {
 
     const operate = this._canOperate(hub);
 
-    const threadCards = threads
+    const threadCards = this._cap(threads, 2)
       .map((th) => {
         const sTone = toneForStatus(th.status);
         const isActive = ACTIVE_STATUSES.has(th.status);
@@ -1808,7 +1825,7 @@ class T3UsageCard extends T3BaseCard {
     const attrs = costObj?.attributes || {};
     const tokAttrs = tokObj?.attributes || {};
     const cfg = this._config;
-    const maxModels = Number(cfg.max_models || 5);
+    const maxModels = this._preview ? 3 : Number(cfg.max_models || 5);
     const byTokens = cfg.metric === "tokens";
     const minValue = byTokens ? 0.5 : 0.005;
     const fmtVal = (v) => (byTokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
@@ -2180,17 +2197,57 @@ class T3SessionsCard extends T3BaseCard {
       }
 
       @container (max-width: 580px) {
-        .ses-table thead {
+        .ses-table thead,
+        .ses-row td.ses-col-proj {
           display: none;
         }
-        .ses-col-proj {
-          display: none;
+        .ses-table,
+        .ses-table tbody {
+          display: block;
         }
         .ses-proj-mobile {
           display: inline-flex;
+          max-width: 100%;
+        }
+        .ses-row {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-areas: "main actions" "status ago";
+          align-items: center;
+          gap: 6px 8px;
+          padding: 10px 2px;
+          border-bottom: 1px solid var(--t3-divider);
+        }
+        .ses-row:last-child {
+          border-bottom: none;
         }
         .ses-row td {
-          padding: 10px 6px;
+          display: block;
+          padding: 0 !important;
+          border: none;
+        }
+        .ses-col-main {
+          grid-area: main;
+          width: auto;
+          max-width: none;
+        }
+        .ses-row td.ses-col-status {
+          grid-area: status;
+          padding-left: 44px !important;
+          min-width: 0;
+        }
+        .ses-right {
+          grid-area: ago;
+        }
+        .ses-actions-cell {
+          grid-area: actions;
+          width: auto;
+        }
+        .ses-sub .t3-mono {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          max-width: 100%;
         }
       }
     `;
@@ -2249,7 +2306,7 @@ class T3SessionsCard extends T3BaseCard {
 
     const filtered = threads.filter((th) => this._matchesFilter(th, this._filter));
 
-    const rowsHtml = filtered
+    const rowsHtml = this._cap(filtered, 3)
       .map((th) => {
         const tone = toneForStatus(th.status);
         const icon = iconForStatus(th.status);
@@ -2513,7 +2570,7 @@ class T3PrsCard extends T3BaseCard {
       <ha-card>
         <div class="t3-wrap">
           <div class="pr-list">
-            ${prs
+            ${this._cap(prs, 3)
               .map((pr) => {
                 const url = safeUrl(pr.url);
                 const tone = pr.draft ? "neutral" : "green";
@@ -2705,9 +2762,23 @@ class T3ProjectsCard extends T3BaseCard {
         display: flex;
         align-items: center;
         gap: 10px;
+        min-width: 0;
         font-size: 13.5px;
         font-weight: 600;
         color: var(--primary-text-color);
+      }
+
+      .prj-name-txt {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      .prj-total-lbl {
+        display: none;
+        --mdc-icon-size: 14px;
+        color: var(--secondary-text-color);
       }
 
       .prj-center {
@@ -2760,26 +2831,47 @@ class T3ProjectsCard extends T3BaseCard {
         .prj-table thead {
           display: none;
         }
-        .prj-table, .prj-table tbody, .prj-table tr, .prj-table td {
+        .prj-table,
+        .prj-table tbody {
           display: block;
-          width: 100%;
         }
-        .prj-row {
-          padding: 10px 0;
-          border-bottom: 1px solid var(--t3-divider);
-          display: flex;
-          flex-wrap: wrap;
+        .prj-table tr.prj-row {
+          display: grid;
+          grid-template-columns: auto auto minmax(0, 1fr) auto;
+          grid-template-areas: "name name name state" "run inbox total ago";
           align-items: center;
-          justify-content: space-between;
-          gap: 8px;
+          gap: 6px 0;
+          padding: 10px 2px;
+          border-bottom: 1px solid var(--t3-divider);
         }
-        .prj-row:last-child {
+        .prj-table tr.prj-row:last-child {
           border-bottom: none;
         }
-        .prj-row td {
-          width: auto;
+        .prj-table tr.prj-row td {
+          display: block;
           padding: 0;
           border: none;
+          text-align: left;
+          min-width: 0;
+        }
+        .prj-c-name { grid-area: name; }
+        .prj-table tr.prj-row td.prj-c-state { grid-area: state; padding-left: 8px; }
+        .prj-table tr.prj-row td.prj-c-run { grid-area: run; padding-left: 18px; }
+        .prj-c-inbox { grid-area: inbox; }
+        .prj-table tr.prj-row td.prj-c-run:not(.prj-empty),
+        .prj-table tr.prj-row td.prj-c-inbox:not(.prj-empty) { padding-right: 6px; }
+        .prj-table tr.prj-row td.prj-c-ago { padding-left: 8px; }
+        .prj-c-total { grid-area: total; }
+        .prj-c-ago { grid-area: ago; }
+        .prj-empty .t3-muted {
+          display: none;
+        }
+        .prj-total-cell {
+          justify-content: flex-start;
+          gap: 4px;
+        }
+        .prj-total-lbl {
+          display: inline-flex;
         }
         .prj-minibar {
           display: none;
@@ -2870,7 +2962,8 @@ class T3ProjectsCard extends T3BaseCard {
     const maxTotal = Math.max(1, ...rows.map((r) => Number(r.total || 0)));
     const bodyEl = this.shadowRoot.querySelector(".prj-body");
 
-    const tableHtml = visible.length
+    const shown = this._cap(visible, 4);
+    const tableHtml = shown.length
       ? `
         <table class="prj-table">
           <thead>
@@ -2884,7 +2977,7 @@ class T3ProjectsCard extends T3BaseCard {
             </tr>
           </thead>
           <tbody>
-            ${visible
+            ${shown
               .map((r) => {
                 let tone = "neutral";
                 let stateLabel = t.projStateIdle;
@@ -2906,28 +2999,28 @@ class T3ProjectsCard extends T3BaseCard {
 
                 return `
                   <tr class="prj-row">
-                    <td>
+                    <td class="prj-c-name">
                       <div class="prj-name">
                         <span class="t3-dot tone-${tone} ${pulse ? "pulse" : ""}"></span>
-                        <span>${esc(r.project)}</span>
+                        <span class="prj-name-txt" title="${esc(r.project)}">${esc(r.project)}</span>
                       </div>
                     </td>
-                    <td>
+                    <td class="prj-c-state">
                       <span class="t3-badge tone-${tone}">${esc(stateLabel)}</span>
                     </td>
-                    <td class="prj-center t3-num">
-                      ${r.running > 0 ? `<span class="t3-badge tone-green">${r.running}</span>` : `<span class="t3-muted">—</span>`}
+                    <td class="prj-center t3-num prj-c-run${r.running > 0 ? "" : " prj-empty"}">
+                      ${r.running > 0 ? `<span class="t3-badge tone-green" title="${esc(t.colRunning)}"><ha-icon icon="mdi:play-circle-outline"></ha-icon>${r.running}</span>` : `<span class="t3-muted">—</span>`}
                     </td>
-                    <td class="prj-center t3-num">
-                      ${r.inbox > 0 ? `<span class="t3-badge tone-blue">${r.inbox}</span>` : `<span class="t3-muted">—</span>`}
+                    <td class="prj-center t3-num prj-c-inbox${r.inbox > 0 ? "" : " prj-empty"}">
+                      ${r.inbox > 0 ? `<span class="t3-badge tone-blue" title="${esc(t.colInbox)}"><ha-icon icon="mdi:inbox-outline"></ha-icon>${r.inbox}</span>` : `<span class="t3-muted">—</span>`}
                     </td>
-                    <td class="prj-right t3-num">
+                    <td class="prj-right t3-num prj-c-total">
                       <div class="prj-total-cell">
                         <div class="prj-minibar"><div class="prj-minibar-fill" style="width:${pct}%"></div></div>
-                        <strong>${Number(r.total || 0)}</strong>
+                        <ha-icon class="prj-total-lbl" icon="mdi:forum-outline" title="${esc(t.colSessions)}"></ha-icon><strong>${Number(r.total || 0)}</strong>
                       </div>
                     </td>
-                    <td class="prj-right t3-muted t3-num" style="font-size: 12px;">
+                    <td class="prj-right t3-muted t3-num prj-c-ago" style="font-size: 12px;">
                       ${esc(ago || "—")}
                     </td>
                   </tr>
@@ -2996,7 +3089,8 @@ class T3ProvidersCard extends T3BaseCard {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        flex-wrap: wrap;
+        gap: 8px 10px;
       }
 
       .prv-left {
@@ -3004,7 +3098,17 @@ class T3ProvidersCard extends T3BaseCard {
         align-items: center;
         gap: 11px;
         min-width: 0;
-        flex: 1;
+        flex: 1 1 170px;
+      }
+
+      .prv-top > .t3-badge {
+        margin-left: auto;
+      }
+
+      @container (max-width: 300px) {
+        .prv-left > .t3-icon-circle {
+          display: none;
+        }
       }
 
       .prv-info {
@@ -3059,9 +3163,10 @@ class T3ProvidersCard extends T3BaseCard {
   _render(hub) {
     const lang = getLang(this._hass);
     const t = I18N[lang];
-    const states = hub.providers
-      .map((eid) => this._hass?.states?.[eid])
-      .filter(Boolean);
+    const states = this._cap(
+      hub.providers.map((eid) => this._hass?.states?.[eid]).filter(Boolean),
+      2
+    );
 
     if (states.length === 0) {
       this._ensureChrome(`
@@ -3243,6 +3348,7 @@ const USAGE_STYLES = `
   .use-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-size: 13px; }
   .use-row-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .use-row-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .use-row-top > .t3-num { white-space: nowrap; flex-shrink: 0; }
   .use-track { height: 6px; border-radius: 999px; background: var(--t3-surface); overflow: hidden; }
   .use-fill { height: 100%; border-radius: 999px; }
   .use-chart { position: relative; }
@@ -3252,13 +3358,23 @@ const USAGE_STYLES = `
   .use-chart rect.bar:hover { opacity: 1; }
   .use-chart line.avg { stroke: var(--secondary-text-color); stroke-dasharray: 4 4; stroke-width: 1; opacity: 0.7; }
   .use-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--secondary-text-color); }
-  .use-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--secondary-text-color); }
+  .use-chart-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+    gap: 2px 10px; margin-bottom: 10px; font-size: 12px; color: var(--secondary-text-color); }
+  .use-chart-head > span { white-space: nowrap; }
   .use-chart-head strong { color: var(--primary-text-color); font-size: 13px; }
-  .use-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  .use-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @container (min-width: 620px) { .use-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @container (max-width: 330px) {
+    .use-stats { gap: 8px; }
+    .use-stat { padding: 10px 12px; }
+    .use-stat .t3-icon-circle { display: none; }
+    .use-stat-value { font-size: 16px; }
+  }
   .use-stat { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px;
     background: var(--t3-surface); border: 1px solid var(--t3-divider); cursor: pointer; min-width: 0; }
   .use-stat:hover { background: var(--t3-surface-hover); }
-  .use-stat-label { font-size: 12.5px; color: var(--secondary-text-color); }
+  .use-stat-label { font-size: 12.5px; color: var(--secondary-text-color); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
   .use-stat-value { font-size: 17px; font-weight: 700; color: var(--primary-text-color); white-space: nowrap; }
 `;
 
@@ -3466,7 +3582,7 @@ class T3TokensCard extends T3BaseCard {
           <div class="t3-section-label">${esc(ut.byModel)}</div>
           ${rankedRowsHtml(Object.entries(a.tokens_by_model), {
             fmt,
-            maxItems: Number(cfg.max_models || 5),
+            maxItems: this._preview ? 3 : Number(cfg.max_models || 5),
             othersLabel: ut.others,
           })}
         </div>`;
@@ -3697,6 +3813,99 @@ const CARD_EDITORS = {
     ]),
 };
 
+/** Defaults each card applies when an option is missing (shown pre-filled in the editor). */
+const CARD_DEFAULTS = {
+  T3AttentionCard: { hide_when_empty: false },
+  T3StatusCard: {},
+  T3UsageCard: {
+    period: "month",
+    metric: "cost",
+    show_models: true,
+    show_providers: true,
+    show_cache: true,
+    max_models: 5,
+  },
+  T3SessionsCard: { source: "inbox" },
+  T3PrsCard: {},
+  T3ProjectsCard: {},
+  T3ProvidersCard: {},
+  T3TokensCard: {
+    period: "month",
+    show_split: true,
+    show_chart: true,
+    show_models: true,
+    days: 30,
+    max_models: 5,
+  },
+  T3SummaryCard: { metric: "cost" },
+  T3DailyChartCard: { metric: "cost", days: 30, show_average: true, height: 140 },
+};
+
+/**
+ * Visual editor: Home Assistant's own ha-form, pre-filled with the card's defaults.
+ * Values equal to a default are left out of the saved YAML to keep it short.
+ */
+class T3CardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this._config = {};
+    this._hass = null;
+    this._form = null;
+    this._spec = null;
+    this._defaults = {};
+  }
+
+  configure(spec, defaults) {
+    this._spec = spec;
+    this._defaults = defaults || {};
+    this._update();
+  }
+
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  connectedCallback() {
+    this._update();
+  }
+
+  _update() {
+    if (!this._spec) return;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.addEventListener("value-changed", (ev) => this._changed(ev));
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.schema = this._spec.schema;
+    this._form.computeLabel = this._spec.computeLabel;
+    this._form.computeHelper = this._spec.computeHelper;
+    this._form.data = { ...this._defaults, ...this._config };
+  }
+
+  _changed(ev) {
+    ev.stopPropagation();
+    const value = { ...(ev.detail?.value || {}) };
+    for (const [key, val] of Object.entries(value)) {
+      const isDefault = Object.prototype.hasOwnProperty.call(this._defaults, key) && this._defaults[key] === val;
+      if (val === undefined || val === null || val === "" || isDefault) delete value[key];
+    }
+    const config = { type: this._config.type, ...value };
+    this._config = config;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+}
+
+if (!customElements.get("t3code-card-editor")) {
+  customElements.define("t3code-card-editor", T3CardEditor);
+}
+
 const CARD_DEFS = [
   {
     tag: "t3code-attention-card",
@@ -3763,8 +3972,13 @@ const CARD_DEFS = [
 window.customCards = window.customCards || [];
 for (const def of CARD_DEFS) {
   const editor = CARD_EDITORS[def.klass.name];
-  if (editor && !Object.prototype.hasOwnProperty.call(def.klass, "getConfigForm")) {
-    def.klass.getConfigForm = editor;
+  if (editor && !Object.prototype.hasOwnProperty.call(def.klass, "getConfigElement")) {
+    const defaults = CARD_DEFAULTS[def.klass.name] || {};
+    def.klass.getConfigElement = () => {
+      const el = new T3CardEditor();
+      el.configure(editor(), defaults);
+      return el;
+    };
   }
   if (!customElements.get(def.tag)) {
     customElements.define(def.tag, def.klass);

@@ -62,6 +62,9 @@ _LOGGER = logging.getLogger(__name__)
 
 RECONNECT_MIN = 5
 RECONNECT_MAX = 120
+# A connection must stay up this long before the backoff resets; otherwise a
+# server that accepts and immediately drops the socket would be hammered.
+STABLE_CONNECTION = timedelta(seconds=60)
 PUSH_DEBOUNCE = 0.5
 
 
@@ -391,15 +394,21 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             self._push_handle.cancel()
         if self._conn_task:
             self._conn_task.cancel()
+            try:
+                await self._conn_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._conn_task = None
         await self.client.async_disconnect()
 
     async def _connection_loop(self) -> None:
         delay = RECONNECT_MIN
         while not self._stopping:
+            connected_at: datetime | None = None
             try:
                 await self.client.async_connect()
                 await self._subscribe()
-                delay = RECONNECT_MIN
+                connected_at = dt_util.utcnow()
                 self.data.connected = True
                 self.data.disconnect_reason = None
                 self._schedule_push(immediate=True)
@@ -432,6 +441,10 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             if self._stopping:
                 return
             was_connected = self.data.connected
+            stable = (
+                connected_at is not None
+                and dt_util.utcnow() - connected_at >= STABLE_CONNECTION
+            )
             if was_connected:
                 _LOGGER.info(
                     "Lost connection to T3 Code (%s); reconnecting",
@@ -441,8 +454,9 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             self.data.synced = False
             self._schedule_push(immediate=True)
             self._first_sync.set()
-            if was_connected:
+            if stable:
                 # A drop after a good session: retry right away once.
+                delay = RECONNECT_MIN
                 await asyncio.sleep(1)
                 continue
             await asyncio.sleep(delay)

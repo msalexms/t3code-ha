@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 
 PARALLEL_UPDATES = 0
 MAX_LIST = 25
+MAX_PROJECTS = 60
 ACTIVITY_STATES = ["waiting_input", "running", "idle"]
 
 
@@ -62,7 +63,7 @@ def _thread_summary(coordinator: T3CodeCoordinator, thread: dict[str, Any]) -> d
     goal = thread.get("goal") or {}
     return {
         "thread_id": thread.get("id"),
-        "title": thread.get("title"),
+        "title": (thread.get("title") or "")[:200] or None,
         "project": coordinator.project_name(thread.get("projectId")),
         "status": thread.get("status"),
         "provider": thread.get("providerInstanceId"),
@@ -76,7 +77,7 @@ def _thread_summary(coordinator: T3CodeCoordinator, thread: dict[str, Any]) -> d
             else None
         ),
         "updated_at": thread.get("updatedAt"),
-        "goal": goal.get("objective") if goal.get("status") == "active" else None,
+        "goal": (goal.get("objective") or "")[:300] or None if goal.get("status") == "active" else None,
         "open_prs": len(_open_prs(thread)),
         "url": coordinator.thread_url(thread["id"]),
     }
@@ -113,7 +114,7 @@ def _project_summary(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
             }
         )
     rows.sort(key=lambda r: r["last_activity"], reverse=True)
-    return rows
+    return rows[:MAX_PROJECTS]
 
 
 def _pull_requests(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
@@ -600,9 +601,20 @@ class T3HubSensor(T3CodeEntity, SensorEntity):
     """Environment-wide sensor."""
 
     entity_description: T3SensorDescription
-    # Bulky, chart-only attributes: keep them out of the recorder database.
+    # Bulky attributes (chart data and lists for the cards) are live-only: keeping
+    # them out of the recorder saves database space and avoids its 16 KB limit.
     _unrecorded_attributes = frozenset(
-        {"cost_history", "tokens_history", "cost_by_day", "tokens_by_day"}
+        {
+            "cost_history",
+            "tokens_history",
+            "cost_by_day",
+            "tokens_by_day",
+            "threads",
+            "requests",
+            "projects",
+            "summary",
+            "pull_requests",
+        }
     )
 
     def __init__(self, coordinator: T3CodeCoordinator, description: T3SensorDescription) -> None:

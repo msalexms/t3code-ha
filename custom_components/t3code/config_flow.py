@@ -85,6 +85,24 @@ async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]
     return {"session": session, "environment": env, "scopes": scopes}
 
 
+def _server_id(info: dict[str, Any]) -> str | None:
+    """The T3 Code environment id, the entry's unique id."""
+    return (info.get("environment") or {}).get("environmentId")
+
+
+def _is_same_server(entry: ConfigEntry, info: dict[str, Any]) -> bool:
+    """Whether a reauth/reconfigure target is the server the entry was made for.
+
+    Changing the address of the same server (a new IP) is fine. Entries created
+    when the server reported no id used the URL as unique id; those can't be
+    checked, so they are accepted and upgraded to the environment id.
+    """
+    server_id = _server_id(info)
+    if not server_id or entry.unique_id in (None, server_id):
+        return True
+    return entry.unique_id == entry.data.get(CONF_URL)
+
+
 def _user_schema(defaults: Mapping[str, Any], *, token_optional: bool = False) -> vol.Schema:
     token_key = vol.Optional(CONF_TOKEN) if token_optional else vol.Required(CONF_TOKEN)
     return vol.Schema(
@@ -178,8 +196,13 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_URL: normalize_url(user_input.get(CONF_URL) or entry.data[CONF_URL]),
                 CONF_TOKEN: user_input[CONF_TOKEN],
             }
-            if await self._try(data, errors) is not None:
-                return self.async_update_reload_and_abort(entry, data=data)
+            info = await self._try(data, errors)
+            if info is not None:
+                if not _is_same_server(entry, info):
+                    return self.async_abort(reason="wrong_server")
+                return self.async_update_reload_and_abort(
+                    entry, data=data, unique_id=_server_id(info) or entry.unique_id
+                )
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema(
@@ -210,8 +233,13 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
                 # A blank token keeps the current one.
                 CONF_TOKEN: (user_input.get(CONF_TOKEN) or "").strip() or entry.data[CONF_TOKEN],
             }
-            if await self._try(data, errors) is not None:
-                return self.async_update_reload_and_abort(entry, data=data)
+            info = await self._try(data, errors)
+            if info is not None:
+                if not _is_same_server(entry, info):
+                    return self.async_abort(reason="wrong_server")
+                return self.async_update_reload_and_abort(
+                    entry, data=data, unique_id=_server_id(info) or entry.unique_id
+                )
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=_user_schema(user_input or entry.data, token_optional=True),

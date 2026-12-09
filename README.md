@@ -188,7 +188,8 @@ Spanish), and show action buttons when the token has the `orchestration:operate`
 ### Card options
 
 Every card can be configured from the visual editor (click the card in edit mode), or in YAML.
-All options are optional. Every card accepts:
+The editor shows each option's current value; options left at their default aren't written to
+the YAML. All options are optional. Every card accepts:
 
 - `title`: a heading at the top of the card.
 - `device_id`: which T3 Code server to show (only needed with more than one).
@@ -364,6 +365,7 @@ once it's back.
 | The dashboard says *Timeout waiting for strategy element* | The browser still has the old frontend cached. Reload with Ctrl+F5. |
 | Cards show *Configuration error* right after an update | The browser still has the old card code cached. Reload with Ctrl+F5. |
 | The token stopped working, or T3 Code moved to another IP | You don't need to delete the integration: *Settings → Devices & services → T3 Code → ⋮ → Reconfigure* lets you change the URL and keep the current token (leave the token field blank). If Home Assistant asks you to re-authenticate, the URL is pre-filled. |
+| Reconfigure says *This URL points to a different T3 Code server* | Each integration entry belongs to one T3 Code server, so its history and devices don't get mixed. To add another server, use *Add integration*. |
 
 For more detail, enable debug logging in `configuration.yaml` and download the diagnostics
 from *Settings → Devices & services → T3 Code → ⋮ → Download diagnostics* (the token is redacted):
