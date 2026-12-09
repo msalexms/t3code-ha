@@ -140,9 +140,9 @@ language.
 - **Now:** what's happening in one line ("1 session working"), a card for each active session with
   project, model, branch, a live timer, a stop button and its goal, plus a *Needs you* block with
   buttons to approve or decline requests right away.
-- **Usage:** cost per day (last 30 days), spent so far, forecast, daily average, a breakdown
-  by model and provider with cache savings, and a *Tokens* section (token mix, tokens per day and
-  tokens by model).
+- **Usage:** cost per day (last 30 days), this month's spend and tokens (spent, forecast, daily
+  average, today), a breakdown by model and provider with cache savings, and a *Tokens* section
+  (token mix, tokens per day and tokens by model). It's built from the standalone cards below.
 - **Sessions:** a filterable inbox with quick actions (stop or settle), open PRs with `+/−`,
   and the last 48 hours of activity.
 - **Projects:** a searchable table with activity filters, proportional bars and live status.

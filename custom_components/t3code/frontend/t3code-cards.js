@@ -3812,15 +3812,6 @@ const STRATEGY_TEXT = {
   },
 };
 
-function slugifyName(text) {
-  return String(text || "")
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
-
 function buildT3Dashboard(config, hass) {
   const T = STRATEGY_TEXT[getLang(hass)];
   const hub = resolveHub(hass, config || {});
@@ -3853,12 +3844,6 @@ function buildT3Dashboard(config, hass) {
     config?.url_path ||
     (typeof location !== "undefined" ? location.pathname.split("/")[1] : "") ||
     "t3-code";
-
-  const costMonth = id("cost_month");
-  const device = hass.devices?.[hub.deviceId];
-  const statisticId =
-    (costMonth && hass.states[costMonth]?.attributes?.statistic_id) ||
-    `${CARD_PREFIX}:${slugifyName(device?.name || "")}_daily_cost`;
 
   const tasksVisible = id("scheduled_tasks")
     ? [{ condition: "numeric_state", entity: id("scheduled_tasks"), above: 0 }]
@@ -3910,32 +3895,25 @@ function buildT3Dashboard(config, hass) {
     ],
   };
 
+  const hasTokens = Boolean(id("tokens_month"));
   const usageView = {
     title: T.usage, path: "usage", icon: "mdi:chart-bar", type: "sections", max_columns: 3,
     sections: [
       {
         type: "grid", column_span: 2,
-        cards: [
+        cards: compact([
           heading(T.costPerDay, "mdi:chart-bar"),
-          {
-            type: "statistics-graph", title: "", chart_type: "bar", period: "day",
-            stat_types: ["change"], days_to_show: 30, hide_legend: true,
-            entities: [{ entity: statisticId, name: T.cost }],
-            grid_options: { columns: "full", rows: 6 },
-          },
-          ...(id("tokens_month")
-            ? [heading(T.tokens, "mdi:counter"), custom("tokens", { period: "month" })]
-            : []),
-        ],
+          custom("daily-chart", { metric: "cost", days: 30, height: 180 }),
+          hasTokens && heading(T.tokens, "mdi:counter"),
+          hasTokens && custom("tokens", { period: "month" }),
+        ]),
       },
       {
         type: "grid",
         cards: compact([
           heading(T.thisMonth, "mdi:calendar-month"),
-          tile("cost_month", T.spent, "blue", half),
-          tile("cost_month_projected", T.forecast, "amber", half),
-          tile("cost_daily_average", T.dailyAvg, "teal", half),
-          tile("cost_today", T.today, "green", half),
+          custom("summary", { metric: "cost" }),
+          hasTokens && custom("summary", { metric: "tokens" }),
           heading(T.breakdown, "mdi:chart-donut", { heading_style: "subtitle" }),
           custom("usage", { period: "month", max_models: 5 }),
         ]),

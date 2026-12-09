@@ -491,13 +491,16 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   const Strategy = registry.get("ll-strategy-dashboard-t3code");
   assert(Strategy && typeof Strategy.generate === "function", "Missing dashboard strategy");
   const hass = makeHass({ lang: "es" });
-  hass.states["sensor.t3_code_my_pc_cost_this_month"].attributes.statistic_id = "t3code:t3_code_my_pc_daily_cost";
   const dash = await Strategy.generate({ url_path: "t3-code" }, hass);
   assert.deepEqual(dash.views.map((v) => v.path), ["now", "usage", "sessions", "projects", "system"]);
   assert.equal(dash.views[0].title, "Ahora");
   const json = JSON.stringify(dash);
   assert(!json.includes("t3_code_my_pc_running_sessions") || json.includes('"entity":"sensor.t3_code_my_pc_running_sessions"'));
-  assert(json.includes("t3code:t3_code_my_pc_daily_cost"), "statistic id not taken from attribute");
+  const usageJson = JSON.stringify(dash.views[1]);
+  for (const tag of ["daily-chart", "summary", "tokens", "usage"]) {
+    assert(usageJson.includes(`"custom:t3code-${tag}-card"`), `usage view should use the ${tag} card`);
+  }
+  assert(usageJson.includes('"metric":"tokens"'), "usage view should include a token summary");
   assert(json.includes('"device_id":"dev_hub_1"'), "custom cards should be pinned to the hub device");
   for (const m of json.matchAll(/"entity":"([^"]+)"/g)) {
     if (m[1].startsWith("t3code:")) continue;
