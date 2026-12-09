@@ -197,47 +197,47 @@ const yamlCardTags = new Set(
 );
 assert.deepEqual([...yamlCardTags].sort(), [...expectedTags].sort());
 
-function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:operate"], empty = false, xss = false } = {}) {
+function makeHass({ lang = "en", scopes = ["orchestration:read", "orchestration:operate"], empty = false, xss = false } = {}) {
   const calls = [];
   const nowIso = new Date(Date.now() - 15 * 60000).toISOString();
   const hubDev = "dev_hub_1";
 
   const entities = {
-    "sensor.t3_code_equipo_sesiones_en_ejecucion": { entity_id: "sensor.t3_code_equipo_sesiones_en_ejecucion", platform: "t3code", device_id: hubDev, translation_key: "running_sessions" },
-    "sensor.t3_code_equipo_sesiones_esperando_respuesta": { entity_id: "sensor.t3_code_equipo_sesiones_esperando_respuesta", platform: "t3code", device_id: hubDev, translation_key: "waiting_sessions" },
-    "sensor.t3_code_equipo_sesiones_en_bandeja": { entity_id: "sensor.t3_code_equipo_sesiones_en_bandeja", platform: "t3code", device_id: hubDev, translation_key: "inbox_sessions" },
-    "sensor.t3_code_equipo_sesiones_fallidas": { entity_id: "sensor.t3_code_equipo_sesiones_fallidas", platform: "t3code", device_id: hubDev, translation_key: "failed_sessions" },
-    "sensor.t3_code_equipo_solicitudes_pendientes": { entity_id: "sensor.t3_code_equipo_solicitudes_pendientes", platform: "t3code", device_id: hubDev, translation_key: "pending_requests" },
-    "sensor.t3_code_equipo_proyectos": { entity_id: "sensor.t3_code_equipo_proyectos", platform: "t3code", device_id: hubDev, translation_key: "projects" },
-    "sensor.t3_code_equipo_prs_abiertas": { entity_id: "sensor.t3_code_equipo_prs_abiertas", platform: "t3code", device_id: hubDev, translation_key: "open_pull_requests" },
-    "sensor.t3_code_equipo_ultima_actividad": { entity_id: "sensor.t3_code_equipo_ultima_actividad", platform: "t3code", device_id: hubDev, translation_key: "last_activity" },
-    "sensor.t3_code_equipo_ultima_sesion": { entity_id: "sensor.t3_code_equipo_ultima_sesion", platform: "t3code", device_id: hubDev, translation_key: "latest_thread" },
-    "sensor.t3_code_equipo_coste_hoy": { entity_id: "sensor.t3_code_equipo_coste_hoy", platform: "t3code", device_id: hubDev, translation_key: "cost_today" },
-    "sensor.t3_code_equipo_coste_este_mes": { entity_id: "sensor.t3_code_equipo_coste_este_mes", platform: "t3code", device_id: hubDev, translation_key: "cost_month" },
-    "sensor.t3_code_equipo_tokens_este_mes": { entity_id: "sensor.t3_code_equipo_tokens_este_mes", platform: "t3code", device_id: hubDev, translation_key: "tokens_month" },
-    "sensor.t3_code_equipo_caducidad_del_token": { entity_id: "sensor.t3_code_equipo_caducidad_del_token", platform: "t3code", device_id: hubDev, translation_key: "token_expires" },
-    "sensor.t3_code_equipo_proveedor_claude": { entity_id: "sensor.t3_code_equipo_proveedor_claude", platform: "t3code", device_id: hubDev, translation_key: "provider_status" },
-    "sensor.t3_code_equipo_proveedor_copilot": { entity_id: "sensor.t3_code_equipo_proveedor_copilot", platform: "t3code", device_id: hubDev, translation_key: "provider_status" },
+    "sensor.t3_code_my_pc_running_sessions": { entity_id: "sensor.t3_code_my_pc_running_sessions", platform: "t3code", device_id: hubDev, translation_key: "running_sessions" },
+    "sensor.t3_code_my_pc_sessions_waiting_for_input": { entity_id: "sensor.t3_code_my_pc_sessions_waiting_for_input", platform: "t3code", device_id: hubDev, translation_key: "waiting_sessions" },
+    "sensor.t3_code_my_pc_inbox_sessions": { entity_id: "sensor.t3_code_my_pc_inbox_sessions", platform: "t3code", device_id: hubDev, translation_key: "inbox_sessions" },
+    "sensor.t3_code_my_pc_failed_sessions": { entity_id: "sensor.t3_code_my_pc_failed_sessions", platform: "t3code", device_id: hubDev, translation_key: "failed_sessions" },
+    "sensor.t3_code_my_pc_pending_requests": { entity_id: "sensor.t3_code_my_pc_pending_requests", platform: "t3code", device_id: hubDev, translation_key: "pending_requests" },
+    "sensor.t3_code_my_pc_projects": { entity_id: "sensor.t3_code_my_pc_projects", platform: "t3code", device_id: hubDev, translation_key: "projects" },
+    "sensor.t3_code_my_pc_open_pull_requests": { entity_id: "sensor.t3_code_my_pc_open_pull_requests", platform: "t3code", device_id: hubDev, translation_key: "open_pull_requests" },
+    "sensor.t3_code_my_pc_last_activity": { entity_id: "sensor.t3_code_my_pc_last_activity", platform: "t3code", device_id: hubDev, translation_key: "last_activity" },
+    "sensor.t3_code_my_pc_latest_session": { entity_id: "sensor.t3_code_my_pc_latest_session", platform: "t3code", device_id: hubDev, translation_key: "latest_thread" },
+    "sensor.t3_code_my_pc_cost_today": { entity_id: "sensor.t3_code_my_pc_cost_today", platform: "t3code", device_id: hubDev, translation_key: "cost_today" },
+    "sensor.t3_code_my_pc_cost_this_month": { entity_id: "sensor.t3_code_my_pc_cost_this_month", platform: "t3code", device_id: hubDev, translation_key: "cost_month" },
+    "sensor.t3_code_my_pc_tokens_this_month": { entity_id: "sensor.t3_code_my_pc_tokens_this_month", platform: "t3code", device_id: hubDev, translation_key: "tokens_month" },
+    "sensor.t3_code_my_pc_token_expires": { entity_id: "sensor.t3_code_my_pc_token_expires", platform: "t3code", device_id: hubDev, translation_key: "token_expires" },
+    "sensor.t3_code_my_pc_provider_claude": { entity_id: "sensor.t3_code_my_pc_provider_claude", platform: "t3code", device_id: hubDev, translation_key: "provider_status" },
+    "sensor.t3_code_my_pc_provider_copilot": { entity_id: "sensor.t3_code_my_pc_provider_copilot", platform: "t3code", device_id: hubDev, translation_key: "provider_status" },
   };
 
-  const title1 = xss ? '<img src=x onerror=alert(1)>' : "Integración T3 Code con Home Assistant";
+  const title1 = xss ? '<img src=x onerror=alert(1)>' : "T3 Code Home Assistant integration";
   const badUrl = xss ? "javascript:alert(1)" : "http://127.0.0.1:3773/thread/t1";
 
   const states = empty
     ? {
-        "sensor.t3_code_equipo_sesiones_en_ejecucion": { state: "0", attributes: { threads: [] } },
-        "sensor.t3_code_equipo_sesiones_esperando_respuesta": { state: "0", attributes: {} },
-        "sensor.t3_code_equipo_sesiones_en_bandeja": { state: "0", attributes: { threads: [] } },
-        "sensor.t3_code_equipo_solicitudes_pendientes": { state: "0", attributes: { requests: [] } },
-        "sensor.t3_code_equipo_proyectos": { state: "0", attributes: { summary: [] } },
-        "sensor.t3_code_equipo_prs_abiertas": { state: "0", attributes: { pull_requests: [] } },
-        "sensor.t3_code_equipo_coste_hoy": { state: "0.00", attributes: {} },
-        "sensor.t3_code_equipo_coste_este_mes": { state: "0.00", attributes: {} },
-        "sensor.t3_code_equipo_tokens_este_mes": { state: "0", attributes: {} },
-        "sensor.t3_code_equipo_caducidad_del_token": { state: "2027-01-01T00:00:00Z", attributes: { scopes } },
+        "sensor.t3_code_my_pc_running_sessions": { state: "0", attributes: { threads: [] } },
+        "sensor.t3_code_my_pc_sessions_waiting_for_input": { state: "0", attributes: {} },
+        "sensor.t3_code_my_pc_inbox_sessions": { state: "0", attributes: { threads: [] } },
+        "sensor.t3_code_my_pc_pending_requests": { state: "0", attributes: { requests: [] } },
+        "sensor.t3_code_my_pc_projects": { state: "0", attributes: { summary: [] } },
+        "sensor.t3_code_my_pc_open_pull_requests": { state: "0", attributes: { pull_requests: [] } },
+        "sensor.t3_code_my_pc_cost_today": { state: "0.00", attributes: {} },
+        "sensor.t3_code_my_pc_cost_this_month": { state: "0.00", attributes: {} },
+        "sensor.t3_code_my_pc_tokens_this_month": { state: "0", attributes: {} },
+        "sensor.t3_code_my_pc_token_expires": { state: "2027-01-01T00:00:00Z", attributes: { scopes } },
       }
     : {
-        "sensor.t3_code_equipo_sesiones_en_ejecucion": {
+        "sensor.t3_code_my_pc_running_sessions": {
           state: "1",
           attributes: {
             threads: [
@@ -251,15 +251,15 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
                 branch: "feat/cards",
                 run_started_at: nowIso,
                 updated_at: nowIso,
-                goal: "Rediseñar dashboards sin emojis",
+                goal: "Redesign dashboards without emojis",
                 open_prs: 1,
                 url: badUrl,
               },
             ],
           },
         },
-        "sensor.t3_code_equipo_sesiones_esperando_respuesta": { state: "0", attributes: {} },
-        "sensor.t3_code_equipo_sesiones_en_bandeja": {
+        "sensor.t3_code_my_pc_sessions_waiting_for_input": { state: "0", attributes: {} },
+        "sensor.t3_code_my_pc_inbox_sessions": {
           state: "2",
           attributes: {
             threads: [
@@ -276,7 +276,7 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
               },
               {
                 thread_id: "t2",
-                title: "Sesión completada",
+                title: "Session completed",
                 project: "ha-model",
                 status: "completed",
                 model: "claude-sonnet-5-5",
@@ -285,7 +285,7 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
               },
               {
                 thread_id: "t3",
-                title: "Sesión fallida",
+                title: "Session failed",
                 project: "cv",
                 status: "failed",
                 updated_at: nowIso,
@@ -294,7 +294,7 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
             ],
           },
         },
-        "sensor.t3_code_equipo_solicitudes_pendientes": {
+        "sensor.t3_code_my_pc_pending_requests": {
           state: "1",
           attributes: {
             requests: [
@@ -310,7 +310,7 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
             ],
           },
         },
-        "sensor.t3_code_equipo_proyectos": {
+        "sensor.t3_code_my_pc_projects": {
           state: "19",
           attributes: {
             summary: [
@@ -319,7 +319,7 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
             ],
           },
         },
-        "sensor.t3_code_equipo_prs_abiertas": {
+        "sensor.t3_code_my_pc_open_pull_requests": {
           state: "1",
           attributes: {
             pull_requests: [
@@ -337,10 +337,10 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
             ],
           },
         },
-        "sensor.t3_code_equipo_ultima_actividad": { state: nowIso, attributes: {} },
-        "sensor.t3_code_equipo_ultima_sesion": { state: "Última", attributes: { project: "t3Code-HA", updated_at: nowIso, url: "https://example.com/last" } },
-        "sensor.t3_code_equipo_coste_hoy": { state: "53.94", attributes: {} },
-        "sensor.t3_code_equipo_coste_este_mes": {
+        "sensor.t3_code_my_pc_last_activity": { state: nowIso, attributes: {} },
+        "sensor.t3_code_my_pc_latest_session": { state: "Latest", attributes: { project: "t3Code-HA", updated_at: nowIso, url: "https://example.com/last" } },
+        "sensor.t3_code_my_pc_cost_today": { state: "53.94", attributes: {} },
+        "sensor.t3_code_my_pc_cost_this_month": {
           state: "183.98",
           attributes: {
             cost_by_model: {
@@ -356,13 +356,13 @@ function makeHass({ lang = "es", scopes = ["orchestration:read", "orchestration:
             cache_savings_usd: 1601.59,
           },
         },
-        "sensor.t3_code_equipo_tokens_este_mes": { state: "42300000", attributes: { sessions: 38 } },
-        "sensor.t3_code_equipo_caducidad_del_token": { state: "2027-01-01T00:00:00Z", attributes: { scopes } },
-        "sensor.t3_code_equipo_proveedor_claude": {
+        "sensor.t3_code_my_pc_tokens_this_month": { state: "42300000", attributes: { sessions: 38 } },
+        "sensor.t3_code_my_pc_token_expires": { state: "2027-01-01T00:00:00Z", attributes: { scopes } },
+        "sensor.t3_code_my_pc_provider_claude": {
           state: "ready",
           attributes: { displayName: "Claude", version: "2.1.340", sessions: 17, running_sessions: 1 },
         },
-        "sensor.t3_code_equipo_proveedor_copilot": {
+        "sensor.t3_code_my_pc_provider_copilot": {
           state: "warning",
           attributes: { displayName: "GitHub Copilot", version: "1.0.115", sessions: 0, message: "The ACP agent could not create a test session." },
         },
@@ -385,7 +385,7 @@ for (const lang of ["es", "en"]) {
   for (const tag of expectedTags) {
     const Card = registry.get(tag);
     const el = new Card();
-    el.setConfig({ prefix: "t3_code_equipo" });
+    el.setConfig({ prefix: "t3_code_my_pc" });
     el.hass = hass;
     const html = el.shadowRoot.innerHTML;
     assert(html.includes("<ha-card>"), `${tag} did not render <ha-card> (${lang})`);
@@ -444,7 +444,7 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   assert(stopBtn, "Status card missing stop button");
   stopBtn.dispatchEvent({ type: "click", stopPropagation() {} });
   assert.equal(opHass.calls.length, 1);
-  assert(statEl.shadowRoot.innerHTML.includes("¿Parar?"));
+  assert(statEl.shadowRoot.innerHTML.includes("Stop?"));
   stopBtn = statEl.shadowRoot.querySelectorAll("[data-action]").find((b) => b.dataset.action === "stop");
   stopBtn.dispatchEvent({ type: "click", stopPropagation() {} });
   await new Promise((r) => setTimeout(r, 10));
@@ -486,13 +486,13 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   const Strategy = registry.get("ll-strategy-dashboard-t3code");
   assert(Strategy && typeof Strategy.generate === "function", "Missing dashboard strategy");
   const hass = makeHass({ lang: "es" });
-  hass.states["sensor.t3_code_equipo_coste_este_mes"].attributes.statistic_id = "t3code:t3_code_equipo_daily_cost";
+  hass.states["sensor.t3_code_my_pc_cost_this_month"].attributes.statistic_id = "t3code:t3_code_my_pc_daily_cost";
   const dash = await Strategy.generate({ url_path: "t3-code" }, hass);
   assert.deepEqual(dash.views.map((v) => v.path), ["now", "usage", "sessions", "projects", "system"]);
   assert.equal(dash.views[0].title, "Ahora");
   const json = JSON.stringify(dash);
-  assert(!json.includes("t3_code_equipo_sesiones_en_ejecucion") || json.includes('"entity":"sensor.t3_code_equipo_sesiones_en_ejecucion"'));
-  assert(json.includes("t3code:t3_code_equipo_daily_cost"), "statistic id not taken from attribute");
+  assert(!json.includes("t3_code_my_pc_running_sessions") || json.includes('"entity":"sensor.t3_code_my_pc_running_sessions"'));
+  assert(json.includes("t3code:t3_code_my_pc_daily_cost"), "statistic id not taken from attribute");
   assert(json.includes('"device_id":"dev_hub_1"'), "custom cards should be pinned to the hub device");
   for (const m of json.matchAll(/"entity":"([^"]+)"/g)) {
     if (m[1].startsWith("t3code:")) continue;

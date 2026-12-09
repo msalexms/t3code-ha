@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="T3 Code">
 
-# T3 Code para Home Assistant
+# T3 Code for Home Assistant
 
 [![Validate](https://github.com/msalexms/t3code-ha/actions/workflows/validate.yaml/badge.svg)](https://github.com/msalexms/t3code-ha/actions/workflows/validate.yaml)
 [![GitHub Release](https://img.shields.io/github/v/release/msalexms/t3code-ha)](https://github.com/msalexms/t3code-ha/releases)
@@ -9,36 +9,36 @@
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=msalexms&repository=t3code-ha&category=integration)
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=t3code)
 
-Integración personalizada que conecta [T3 Code](https://t3.codes) con Home Assistant.
-Muestra en tiempo real cuántas sesiones (hilos) están trabajando, cuántas están
-paradas o esperando tu respuesta y qué solicitudes de aprobación están pendientes.
-También permite controlarlas: detener, aprobar o rechazar, fijar, resolver, archivar,
-enviar mensajes o lanzar sesiones nuevas desde automatizaciones.
+A custom integration that brings [T3 Code](https://t3.codes) into Home Assistant.
+See at a glance how many sessions are working, how many are idle or waiting for you,
+and which approval requests are pending. You can also act on them: stop, approve or
+decline, pin, settle, archive, send messages, or start new sessions from automations.
 
-Se conecta con el mecanismo oficial de acceso remoto de T3 Code: un **token bearer
-con scopes** emitido con `t3 auth session issue`, y el **WebSocket RPC** del servidor
-(`/ws`, protocolo de orquestación 2). Los contadores de sesiones llegan por *push*
-(`orchestration.subscribeShell`), así que se actualizan al instante y sin sondeo.
+It uses T3 Code's official remote access: a **scoped bearer token** issued with
+`t3 auth session issue`, and the server's **WebSocket RPC** (`/ws`, orchestration
+protocol 2). Session counts are pushed by the server (`orchestration.subscribeShell`),
+so they update instantly with no polling.
 
-## Instalación
+## Installation
 
-### HACS (recomendado)
+### HACS (recommended)
 
-1. Pulsa el botón **Open repository in HACS** de arriba, o añádelo manualmente en *HACS → ⋮ → Repositorios personalizados* con la URL de este repositorio (tipo *Integración*).
-2. Pulsa **Descargar** y **reinicia Home Assistant** (al arrancar se registran automáticamente las 7 tarjetas Lovelace incluidas y los iconos locales de la integración).
+1. Click **Open repository in HACS** above, or add it manually under *HACS → ⋮ → Custom repositories* with this repository's URL (type *Integration*).
+2. Click **Download** and **restart Home Assistant**. On startup the integration registers its Lovelace cards and the *T3 Code* sidebar dashboard.
 
 ### Manual
-Copia `custom_components/t3code` en la carpeta `config/custom_components/` de Home Assistant
-(con el add-on *Samba share*, *Studio Code Server* o *Terminal & SSH*) y reinicia. La ruta final
-debe quedar `config/custom_components/t3code/manifest.json`.
 
-**Requisitos:** Home Assistant 2025.2 o posterior (probado en 2026.2). El icono propio de la
-integración (`brand/`) se muestra a partir de Home Assistant 2026.3; en versiones anteriores
-aparece el icono genérico, sin más efecto.
+Copy `custom_components/t3code` into Home Assistant's `config/custom_components/` folder
+(for example with the *Samba share*, *Studio Code Server* or *Terminal & SSH* add-on) and
+restart. You should end up with `config/custom_components/t3code/manifest.json`.
 
-## Preparar T3 Code
+**Requirements:** Home Assistant 2025.2 or newer (tested on 2026.2). The integration's own icon
+(`brand/`) shows up from Home Assistant 2026.3; older versions show the generic icon instead,
+with no other effect.
 
-1. **Crea un token** en el equipo donde corre T3 Code:
+## Preparing T3 Code
+
+1. **Create a token** on the machine that runs T3 Code:
 
    ```sh
    t3 auth session issue --label "Home Assistant" --ttl 365d \
@@ -46,91 +46,152 @@ aparece el icono genérico, sin más efecto.
      --token-only
    ```
 
-   | Scope | Para qué |
+   | Scope | What it's for |
    |---|---|
-   | `orchestration:read` | **Obligatorio.** Sesiones, proyectos, proveedores, recursos del equipo, tareas programadas. |
-   | `orchestration:operate` | Interruptores, botones y servicios (detener, aprobar, enviar mensajes…). Quítalo para una integración de solo lectura. |
-   | `diagnostics:read` | Sensores de uso: tokens y coste de hoy y del mes. |
+   | `orchestration:read` | **Required.** Sessions, projects, providers, host resources and scheduled tasks. |
+   | `orchestration:operate` | Switches, buttons and services (stop, approve, send messages…). Leave it out for a read-only integration. |
+   | `diagnostics:read` | Usage sensors: tokens and cost for today and this month. |
 
-   Puedes ver y revocar el token con `t3 auth session list` / `t3 auth session revoke`,
-   o en *Ajustes → Conexiones* de T3 Code. El sensor *Caducidad del token* te avisa
-   antes de que expire; cuando caduque, Home Assistant pedirá uno nuevo (reautenticación).
+   You can list and revoke tokens with `t3 auth session list` / `t3 auth session revoke`,
+   or under *Settings → Connections* in T3 Code. The *Token expires* sensor warns you
+   ahead of time; once the token expires, Home Assistant asks for a new one (reauthentication).
 
-2. **Haz que Home Assistant pueda llegar al servidor.** Por defecto T3 Code escucha en el
-   puerto `3773`. Si Home Assistant está en otra máquina, activa el acceso desde la red local
-   (`t3 serve --lan`, `T3CODE_LAN=1`, o `t3 up`) y usa la IP del equipo:
-   `http://192.168.1.10:3773`. También funciona por Tailscale (`--tailscale-serve`, URL `https://…`).
+2. **Make sure Home Assistant can reach the server.** T3 Code listens on port `3773` by
+   default. If Home Assistant runs on another machine, allow LAN connections
+   (`t3 serve --lan`, `T3CODE_LAN=1`, or `t3 up`) and use the machine's IP address, e.g.
+   `http://192.168.1.10:3773`. Tailscale works too (`--tailscale-serve`, with an `https://…` URL).
 
-   Compruébalo desde otra máquina de la red antes de configurar la integración:
-   `curl http://192.168.1.10:3773/api/auth/session` debe devolver un JSON con `"auth"`.
-   Si no responde y T3 Code corre en **Windows**, abre el puerto en el firewall
-   (PowerShell como administrador):
+   Check it from another machine on your network before setting up the integration:
+   `curl http://192.168.1.10:3773/api/auth/session` should return JSON containing `"auth"`.
+   If it doesn't respond and T3 Code runs on **Windows**, open the port in the firewall
+   (PowerShell as administrator):
 
    ```powershell
    New-NetFirewallRule -DisplayName "T3 Code (Home Assistant)" -Direction Inbound `
      -Protocol TCP -LocalPort 3773 -Action Allow -Profile Private
    ```
 
-3. En Home Assistant: *Ajustes → Dispositivos y servicios → Añadir integración → T3 Code*,
-   e introduce la URL y el token.
+3. In Home Assistant, go to *Settings → Devices & services → Add integration → T3 Code*
+   and enter the URL and the token.
 
-## Qué crea
+## What you get
 
-### Dispositivo «T3 Code &lt;equipo&gt;»
+### The "T3 Code &lt;machine&gt;" device
 
-**Sensores**
+**Sensors**
 
-| Entidad | Descripción |
+| Entity | Description |
 |---|---|
-| Actividad | `waiting_input` / `running` / `idle` — resumen para dashboards |
-| Sesiones en ejecución | Sesiones trabajando (preparing, queued, starting, running, waiting). Atributo `threads` con la lista y `by_provider` |
-| Sesiones esperando respuesta | Bloqueadas a la espera de que respondas |
-| Sesiones paradas | idle, completed, failed, interrupted… (desglose en atributos) |
-| Sesiones | Total de sesiones listadas, con desglose por estado y proveedor |
-| Sesiones en bandeja | No resueltas (inbox) |
-| Sesiones fallidas | Con su lista |
-| Solicitudes pendientes / Aprobaciones pendientes / Preguntas pendientes | Solicitudes de runtime (comandos, ediciones, permisos, preguntas al usuario…) con id y tipo |
-| Tareas en segundo plano · Subagentes en ejecución | Trabajo en background |
-| Sesiones interrumpidas · completadas · en cola · fijadas · pospuestas · con límite de uso · mensajes de invitados | Desactivados por defecto |
-| Proyectos | Nº de proyectos; atributo `summary` con los proyectos activos (trabajando, bandeja, sesiones, última actividad) |
-| PRs abiertas | Pull requests abiertas enlazadas a tus sesiones, con repo, título, +/− y enlace |
-| Última actividad · Última sesión | Hora y título de la sesión actualizada más recientemente |
-| Tareas programadas · Próxima ejecución programada | |
-| Proveedores listos | y un sensor de estado por cada proveedor activado (Claude, Codex, OpenCode…) con versión y sesiones |
-| CPU / Memoria usada / Memoria disponible del equipo | |
-| Coste hoy · Tokens hoy · Coste este mes · Tokens este mes | Del analizador de uso de T3 Code. El del mes trae `cost_by_day`, `cost_by_model`, `cost_by_provider` y `cache_hit_ratio` |
-| Previsión de coste del mes · Coste medio diario | Proyección a fin de mes según el ritmo actual |
-| Tamaño de la base de datos · Versión del servidor · Caducidad del token | Diagnóstico |
+| Activity | `waiting_input` / `running` / `idle`, a one-word summary for dashboards |
+| Running sessions | Sessions that are working (preparing, queued, starting, running, waiting). The `threads` attribute lists them, plus `by_provider` |
+| Sessions waiting for input | Sessions blocked until you answer |
+| Stopped sessions | idle, completed, failed, interrupted… (breakdown in the attributes) |
+| Sessions | Total listed sessions, broken down by status and provider |
+| Inbox sessions | Sessions that haven't been settled |
+| Failed sessions | With the list of sessions |
+| Pending requests / Pending approvals / Pending questions | Runtime requests (commands, file edits, permissions, questions for you…) with their id and kind |
+| Background tasks · Running subagents | Work happening in the background |
+| Interrupted · Completed · Queued · Pinned · Snoozed · Usage-limited sessions · Pending guest messages | Disabled by default |
+| Projects | Number of projects; the `summary` attribute lists active projects (working, inbox, sessions, last activity) |
+| Open pull requests | Open PRs linked to your sessions, with repository, title, +/− and link |
+| Last activity · Latest session | Time and title of the most recently updated session |
+| Scheduled tasks · Next scheduled run | |
+| Providers ready | Plus one status sensor per enabled provider (Claude, Codex, OpenCode…) with its version and session count |
+| Host CPU / Host memory used / Host memory available | |
+| Cost today · Tokens today · Cost this month · Tokens this month | From T3 Code's usage analyzer. The monthly sensor includes `cost_by_day`, `cost_by_model`, `cost_by_provider` and `cache_hit_ratio` |
+| Projected cost this month · Average daily cost | End-of-month projection at the current pace |
+| Database size · Server version · Token expires | Diagnostics |
 
-**Binary sensors:** Conectado, Trabajando, Requiere atención, Sesiones fallidas en bandeja,
-Límite de uso alcanzado, Problema con proveedores.
+**Binary sensors:** Connected, Working, Needs attention, Failed sessions in inbox,
+Usage limit reached, Provider problem.
 
-**Botones:** Actualizar, Reconectar. **Evento:** *Actividad de sesiones* (`thread_started`,
+**Buttons:** Refresh, Reconnect. **Event:** *Session activity* (`thread_started`,
 `thread_completed`, `thread_failed`, `thread_interrupted`, `request_pending`).
 
-### Dispositivo por proyecto (opcional)
-Sesiones en ejecución (con desglose), Sesiones, Esperando respuesta, En bandeja y binario *Trabajando*.
+### One device per project (optional)
 
-### Dispositivo por sesión (opcional)
-Según la opción *Dispositivos por sesión*: ninguna, **fijadas** (por defecto), en bandeja + fijadas, o todas.
+Running sessions (with breakdown), Sessions, Sessions waiting for input, Inbox sessions,
+and a *Working* binary sensor.
 
-- Sensor **Estado** (enum con todos los estados de T3 Code) con atributos: proyecto, modelo, rama, worktree, solicitud pendiente, error, PRs, URL…
-- Sensor **Última actualización**, y **Último mensaje** desactivado por defecto (T3 Code 0.1.x
-  aún no envía el texto del último mensaje en el stream, así que quedaría en *desconocido*)
-- Binarios **En ejecución** y **Requiere respuesta**
-- Interruptores **Fijado** y **Resuelto**
-- Botones **Detener**, **Archivar**, **Aprobar solicitud**, **Rechazar solicitud** (solo disponibles cuando aplican)
+### One device per session (optional)
 
-Los dispositivos aparecen y desaparecen solos según cambian tus sesiones.
+Controlled by the *Per-session devices* option: none, **pinned sessions** (default),
+inbox and pinned sessions, or all listed sessions.
 
-### Tareas programadas
-Por cada tarea de T3 Code: interruptor para activarla, botón *Ejecutar ahora* y sensor de última ejecución.
+- **Status** sensor (an enum with every T3 Code status), with attributes for project, model, branch, worktree, pending request, error, PRs, URL…
+- **Last update** sensor, and a **Last message** sensor that is disabled by default (T3 Code 0.1.x
+  doesn't send the latest message text in its stream yet, so it would stay *unknown*)
+- **Running** and **Needs input** binary sensors
+- **Pinned** and **Settled** switches
+- **Stop**, **Archive**, **Approve request** and **Decline request** buttons (only available when they apply)
 
-## Coste diario en gráficos
+Devices come and go automatically as your sessions change.
 
-La integración guarda el coste de cada día como estadística de largo plazo
-(`t3code:<prefijo>_daily_cost`, p. ej. `t3code:t3_code_mi_pc_daily_cost`) y al arrancar
-rellena los últimos 60 días. Así puedes usar la tarjeta nativa *Gráfico de estadísticas*:
+### Scheduled tasks
+
+For each T3 Code scheduled task: a switch to enable it, a *Run now* button and a last-run sensor.
+
+## The T3 Code dashboard
+
+When you add the integration, a ready-made **T3 Code** dashboard appears in the sidebar with
+five tabs. It's generated from your entities (no entity IDs to edit) and follows Home Assistant's
+language.
+
+- **Now:** what's happening in one line ("1 session working"), a card for each active session with
+  project, model, branch, a live timer, a stop button and its goal, plus a *Needs you* block with
+  buttons to approve or decline requests right away.
+- **Usage:** cost per day (last 30 days), spent so far, forecast, daily average, and a breakdown
+  by model and provider with cache savings.
+- **Sessions:** a filterable inbox with quick actions (stop or settle), open PRs with `+/−`,
+  and the last 48 hours of activity.
+- **Projects:** a searchable table with activity filters, proportional bars and live status.
+- **System:** connection, provider health with detailed warnings, the host machine and scheduled tasks.
+
+Ways to use it:
+
+- **Customize it:** open the dashboard, click ✏️ → *Take control*. From then on it's a regular
+  dashboard and your changes are saved. If you delete its configuration, the generated one comes back.
+- **Remove it:** *Settings → Devices & services → T3 Code → Configure* and turn off
+  *Sidebar dashboard*. If you already have your own dashboard at `/t3-code`, it's left alone.
+- **Use it in another dashboard:** the same content is available as a dashboard *strategy*.
+  Create a new dashboard, open the raw configuration editor and paste:
+
+  ```yaml
+  strategy:
+    type: custom:t3code
+  ```
+
+- **Individual cards:** in any dashboard, *Add card* → search for "T3 Code". The cards work
+  without any configuration; with several T3 Code instances you can pin one with `device_id`.
+
+### Cards
+
+All cards ship with the integration and register themselves when Home Assistant starts (nothing
+extra to install from HACS). They follow the light or dark theme and the language (English or
+Spanish), and show action buttons when the token has the `orchestration:operate` scope:
+
+| Card | What it shows |
+|---|---|
+| `custom:t3code-status-card` | Live summary and running sessions |
+| `custom:t3code-attention-card` | Pending requests (approve/decline) and failures |
+| `custom:t3code-usage-card` | Cost by model, providers and cache savings |
+| `custom:t3code-sessions-card` | Inbox or session table with filters and actions |
+| `custom:t3code-prs-card` | Open pull requests with `+/−` lines |
+| `custom:t3code-projects-card` | Searchable project table with filters |
+| `custom:t3code-providers-card` | Status, version, sessions and warnings for each provider |
+
+### YAML example
+
+If you'd rather start from YAML, [`examples/dashboard.yaml`](examples/dashboard.yaml) contains
+the same dashboard built from native Home Assistant cards and the cards above. Replace
+`t3_code_my_pc` with your entity prefix and paste it into the raw configuration editor.
+
+## Daily cost charts
+
+The integration stores each day's cost as a long-term statistic
+(`t3code:<prefix>_daily_cost`, e.g. `t3code:t3_code_my_pc_daily_cost`) and backfills the
+last 60 days on startup, so you can use the native *Statistics graph* card. The exact ID is
+in the `statistic_id` attribute of the *Cost this month* sensor.
 
 ```yaml
 type: statistics-graph
@@ -139,112 +200,59 @@ period: day
 stat_types: [change]
 days_to_show: 30
 entities:
-  - t3code:t3_code_mi_pc_daily_cost
+  - t3code:t3_code_my_pc_daily_cost
 ```
 
-## Panel «T3 Code» (automático)
+## Actions
 
-Al añadir la integración aparece en la barra lateral un panel **T3 Code** ya montado, con cinco
-pestañas. Se genera solo a partir de tus entidades (no hay prefijos que cambiar) y se adapta al idioma.
-
-- **Personalizarlo:** en el panel, ✏️ → *Tomar el control*. A partir de ahí es un panel normal y
-  tus cambios se guardan. Si borras su configuración, vuelve el panel generado.
-- **Quitarlo:** *Ajustes → Dispositivos y servicios → T3 Code → Configurar* → desactiva
-  *Panel en la barra lateral*. Si ya tienes un panel propio en `/t3-code`, no se toca.
-- **En otro panel:** el mismo contenido está disponible como *strategy*. Crea un panel nuevo,
-  abre el editor en bruto y pega:
-
-  ```yaml
-  strategy:
-    type: custom:t3code
-  ```
-
-- **Tarjetas sueltas:** en cualquier panel, *Añadir tarjeta* → busca «T3 Code». Funcionan sin
-  configuración; con varias instancias puedes fijar una con `device_id`.
-
-## Panel de ejemplo en YAML
-
-Si prefieres partir de YAML, en [`examples/dashboard.yaml`](examples/dashboard.yaml) tienes el
-mismo panel con cinco pestañas, construido con tarjetas nativas de Home Assistant y 7 tarjetas
-personalizadas incluidas en la propia integración (`custom:t3code-*`):
-
-- **Ahora**: qué está pasando en una frase («1 sesión trabajando»), tarjetas de cada sesión
-  activa con proyecto, modelo, rama, temporizador en vivo, botón de parada y su objetivo,
-  más el bloque *Te necesita* con botones directos para aprobar o rechazar solicitudes.
-- **Uso**: coste por día (30 días), gastado, previsión, media diaria y reparto visual con
-  barras proporcionales por modelo, proveedores y ahorro de caché.
-- **Sesiones**: bandeja filtrable con acciones rápidas (parar o resolver), PRs abiertas con
-  `+/−` y la evolución de las últimas 48 h.
-- **Proyectos**: tabla con buscador y filtros por actividad, barras proporcionales e
-  indicadores de estado en tiempo real.
-- **Sistema**: conexión, proveedores con estado y avisos detallados, equipo y tareas programadas.
-
-Todas las tarjetas vienen integradas y se registran automáticamente al reiniciar Home Assistant
-(sin instalar nada extra desde HACS). Se adaptan al tema claro u oscuro y al idioma (`es`/`en`),
-y muestran los botones de acción si el token tiene el scope `orchestration:operate`:
-
-| Tarjeta | Qué muestra |
+| Action | What it does |
 |---|---|
-| `custom:t3code-status-card` | Resumen en vivo y sesiones en ejecución |
-| `custom:t3code-attention-card` | Solicitudes pendientes (aprobar/rechazar) y fallos |
-| `custom:t3code-usage-card` | Barras por modelo, proveedores y ahorro de caché |
-| `custom:t3code-sessions-card` | Tabla de bandeja o sesiones con filtros y acciones |
-| `custom:t3code-prs-card` | Pull requests abiertas y líneas `+/−` |
-| `custom:t3code-projects-card` | Tabla de proyectos con búsqueda y filtros |
-| `custom:t3code-providers-card` | Estado, versión, sesiones y avisos de cada proveedor |
+| `t3code.send_message` | Sends a message to a session (`mode`: `queue`, `steer`, `interrupt`). Returns a response |
+| `t3code.start_thread` | Starts a session in a project (by id, name or folder) with a first message. Returns `thread_id` and `url` |
+| `t3code.stop_thread` | Stops a session (`force: true` to kill it) |
+| `t3code.respond_request` | Approves or declines the pending request (`decision`) or answers questions (`answers`) |
+| `t3code.settle_thread` / `unsettle_thread` | Settle / move back to the inbox |
+| `t3code.archive_thread` / `unarchive_thread` | Archive / unarchive |
+| `t3code.pin_thread` / `unpin_thread` | Pin / unpin |
+| `t3code.snooze_thread` / `unsnooze_thread` | Snooze (`until` or `duration`) |
+| `t3code.mark_unread` | Mark as unread |
+| `t3code.run_scheduled_task` / `set_scheduled_task_enabled` | Scheduled tasks |
+| `t3code.get_threads` | Returns the list of sessions (filter by project or status) |
 
-Sustituye `t3_code_equipo` por el prefijo de tus entidades y pégalo en el editor en bruto.
+## Events
 
-## Servicios
-
-| Servicio | Qué hace |
+| Event | When |
 |---|---|
-| `t3code.send_message` | Envía un mensaje a una sesión (`mode`: `queue`, `steer`, `interrupt`). Devuelve respuesta |
-| `t3code.start_thread` | Crea una sesión en un proyecto (por id, nombre o carpeta) con un primer mensaje. Devuelve `thread_id` y `url` |
-| `t3code.stop_thread` | Detiene una sesión (`force: true` para matarla) |
-| `t3code.respond_request` | Aprueba/rechaza la solicitud pendiente (`decision`) o responde preguntas (`answers`) |
-| `t3code.settle_thread` / `unsettle_thread` | Resolver / devolver a bandeja |
-| `t3code.archive_thread` / `unarchive_thread` | Archivar / desarchivar |
-| `t3code.pin_thread` / `unpin_thread` | Fijar / desfijar |
-| `t3code.snooze_thread` / `unsnooze_thread` | Posponer (`until` o `duration`) |
-| `t3code.mark_unread` | Marcar como no leída |
-| `t3code.run_scheduled_task` / `set_scheduled_task_enabled` | Tareas programadas |
-| `t3code.get_threads` | Devuelve la lista de sesiones (filtro por proyecto/estado) |
+| `t3code_thread_status_changed` | Any status change (`old_status`, `new_status`) |
+| `t3code_thread_started` | A session starts working |
+| `t3code_thread_finished` | A session finishes (completed, failed or interrupted) |
+| `t3code_request_pending` | A session asks for approval or an answer (`request_id`, `kind`) |
+| `t3code_request_resolved` | The request was answered |
 
-## Eventos del bus
+Every event includes `thread_id`, `title`, `project`, `provider`, `model`, `status`, `last_message` and `url`.
 
-| Evento | Cuándo |
-|---|---|
-| `t3code_thread_status_changed` | Cualquier cambio de estado (`old_status`, `new_status`) |
-| `t3code_thread_started` | Una sesión empieza a trabajar |
-| `t3code_thread_finished` | Una sesión termina (completada, fallida o interrumpida) |
-| `t3code_request_pending` | Una sesión pide aprobación o respuesta (`request_id`, `kind`) |
-| `t3code_request_resolved` | La solicitud se respondió |
-
-Todos llevan `thread_id`, `title`, `project`, `provider`, `model`, `status`, `last_message` y `url`.
-
-### Ejemplo: avisar al móvil y aprobar desde la notificación
+### Example: notify your phone and approve from the notification
 
 ```yaml
 automation:
-  - alias: T3 Code pide aprobación
+  - alias: T3 Code needs approval
     triggers:
       - trigger: event
         event_type: t3code_request_pending
     actions:
-      - action: notify.mobile_app_mi_movil
+      - action: notify.mobile_app_my_phone
         data:
           title: "T3 Code: {{ trigger.event.data.title }}"
-          message: "Solicitud {{ trigger.event.data.kind }} en {{ trigger.event.data.project }}"
+          message: "{{ trigger.event.data.kind }} request in {{ trigger.event.data.project }}"
           data:
             url: "{{ trigger.event.data.url }}"
             actions:
               - action: "T3_ACCEPT_{{ trigger.event.data.thread_id }}"
-                title: Aprobar
+                title: Approve
               - action: "T3_DECLINE_{{ trigger.event.data.thread_id }}"
-                title: Rechazar
+                title: Decline
 
-  - alias: T3 Code respuesta desde notificación
+  - alias: T3 Code answer from notification
     triggers:
       - trigger: event
         event_type: mobile_app_notification_action
@@ -257,11 +265,11 @@ automation:
           decision: "{{ 'accept' if trigger.event.data.action.startswith('T3_ACCEPT') else 'decline' }}"
 ```
 
-### Ejemplo: aviso cuando termina una sesión
+### Example: get notified when a session finishes
 
 ```yaml
 automation:
-  - alias: T3 Code sesión terminada
+  - alias: T3 Code session finished
     triggers:
       - trigger: event
         event_type: t3code_thread_finished
@@ -271,54 +279,55 @@ automation:
           message: "{{ trigger.event.data.title }} → {{ trigger.event.data.status }}"
 ```
 
-### Ejemplo: lanzar una sesión
+### Example: start a session
 
 ```yaml
 action: t3code.start_thread
 data:
   project: t3code-ha
-  message: Revisa los tests que fallan y arréglalos
-response_variable: nueva
+  message: Look at the failing tests and fix them
+response_variable: new_session
 ```
 
-## Opciones
+## Options
 
-- **Dispositivos por sesión**: ninguna / fijadas / bandeja + fijadas / todas.
-- **Dispositivos por proyecto**: on/off.
-- **Contar subagentes como sesiones**: por defecto los subagentes solo cuentan en *Subagentes en ejecución*.
-- **Sensores de uso y coste**: on/off (requiere `diagnostics:read`).
-- **Panel en la barra lateral**: añade o quita el panel «T3 Code» generado automáticamente.
-- **Intervalo de sondeo** (CPU, memoria, proveedores, uso). Las sesiones van siempre en tiempo real.
+- **Per-session devices:** none / pinned sessions / inbox and pinned sessions / all listed sessions.
+- **Per-project devices:** on/off.
+- **Count subagents as sessions:** by default subagents only count towards *Running subagents*.
+- **Usage and cost sensors:** on/off (needs `diagnostics:read`).
+- **Sidebar dashboard:** adds or removes the generated *T3 Code* dashboard.
+- **Polling interval** for host, providers and usage. Session data is always live.
 
-## Cómo funciona
+## How it works
 
 ```
-Home Assistant ──HTTP── GET  /api/auth/session              (valida token y scopes)
-               ──HTTP── POST /api/auth/websocket-ticket/rpc  (ticket de un solo uso)
+Home Assistant ──HTTP── GET  /api/auth/session              (checks the token and its scopes)
+               ──HTTP── POST /api/auth/websocket-ticket/rpc  (single-use ticket)
                ══WS════ /ws?orchestrationProtocol=2&wsTicket=…
                           ├─ orchestration.subscribeShell   → snapshot + thread.updated (push)
-                          ├─ scheduledTasks.subscribe       → tareas programadas (push)
-                          ├─ server.getConfig / getHostResources / getUsageSummary (sondeo)
-                          └─ orchestration.dispatchCommand / launchThread (acciones)
+                          ├─ scheduledTasks.subscribe       → scheduled tasks (push)
+                          ├─ server.getConfig / getHostResources / getUsageSummary (polled)
+                          └─ orchestration.dispatchCommand / launchThread (actions)
 ```
 
-Si la conexión cae, reconecta con *backoff* y recibe un snapshot nuevo; las transiciones
-ocurridas mientras estaba desconectado se emiten como eventos al reconectar.
+If the connection drops, the integration reconnects with backoff and receives a fresh
+snapshot; status changes that happened while it was disconnected are fired as events
+once it's back.
 
-## Solución de problemas
+## Troubleshooting
 
-| Síntoma | Causa probable |
+| Symptom | Likely cause |
 |---|---|
-| *No se puede conectar* al añadir la integración | Home Assistant no llega a la URL: prueba el `curl` de arriba desde la máquina de HA, revisa el firewall y que T3 Code escuche en la red (no solo en `127.0.0.1`). |
-| *Autenticación no válida* | Token mal copiado, caducado o revocado. Emite uno nuevo con `t3 auth session issue … --token-only`. |
-| *Falta el scope* | El token no tiene `orchestration:read`. |
-| Los botones o servicios fallan con *command_failed* | El token no tiene `orchestration:operate`. |
-| Sensores de coste vacíos | El token no tiene `diagnostics:read`, o la opción *Sensores de uso* está desactivada. |
-| Entidades *no disponibles* | La conexión WebSocket cayó; mira *Conectado* y pulsa *Reconectar*. Los botones Detener/Aprobar/Rechazar solo están disponibles cuando aplican. |
+| *Cannot reach the T3 Code server* when adding the integration | Home Assistant can't reach the URL. Run the `curl` check above from the Home Assistant machine, and check the firewall and that T3 Code listens on the network (not only on `127.0.0.1`). |
+| *The token was rejected* | The token was mistyped, has expired or was revoked. Issue a new one with `t3 auth session issue … --token-only`. |
+| *The token needs at least the orchestration:read scope* | Issue the token with `--scope orchestration:read`. |
+| Buttons or actions fail with *T3 Code refused the command* | The token doesn't have `orchestration:operate`. |
+| Cost sensors are empty | The token doesn't have `diagnostics:read`, or *Usage and cost sensors* is turned off. |
+| Entities are *unavailable* | The WebSocket connection dropped; check *Connected* and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
+| The dashboard says *Timeout waiting for strategy element* | The browser still has the old frontend cached. Reload with Ctrl+F5. |
 
-Para más detalle, activa el log de depuración en `configuration.yaml` y descarga los
-diagnósticos desde *Ajustes → Dispositivos y servicios → T3 Code → ⋮ → Descargar diagnósticos*
-(el token sale redactado):
+For more detail, enable debug logging in `configuration.yaml` and download the diagnostics
+from *Settings → Devices & services → T3 Code → ⋮ → Download diagnostics* (the token is redacted):
 
 ```yaml
 logger:
@@ -326,7 +335,7 @@ logger:
     custom_components.t3code: debug
 ```
 
-## Desarrollo
+## Development
 
 ```sh
 pip install -r requirements_test.txt

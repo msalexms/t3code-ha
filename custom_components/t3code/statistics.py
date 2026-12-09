@@ -92,7 +92,7 @@ async def async_import_daily_cost(
     metadata: dict[str, Any] = {
         "has_mean": False,
         "has_sum": True,
-        "name": f"{title} · coste diario",
+        "name": f"{title} daily cost",
         "source": DOMAIN,
         "statistic_id": statistic_id,
         "unit_class": None,

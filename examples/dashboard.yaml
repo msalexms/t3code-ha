@@ -1,35 +1,35 @@
-# Panel de ejemplo para la integración T3 Code.
-# 1. Sustituye «t3_code_equipo» por el prefijo de tus entidades (p. ej. t3_code_mi_pc).
-# 2. Ajustes → Paneles → Añadir panel → Nuevo panel desde cero → ⋮ → Editor de configuración en bruto.
-# Las tarjetas personalizadas (custom:t3code-*) vienen incluidas y se registran solas al reiniciar Home Assistant.
-# Todas las listas (sesiones, proyectos, PRs, proveedores) son dinámicas: no hay que tocar el YAML al crear o borrar elementos.
+# Example T3 Code dashboard (the same one the integration adds to the sidebar).
+# 1. Replace "t3_code_my_pc" with your entity prefix (for example t3_code_desktop_abc123).
+# 2. Settings -> Dashboards -> Add dashboard -> New dashboard from scratch -> ⋮ -> Raw configuration editor.
+# The custom cards (custom:t3code-*) ship with the integration and register themselves when Home Assistant starts.
+# Every list (sessions, projects, PRs, providers) is dynamic: no YAML changes are needed as items come and go.
 title: T3 Code
 views:
-- title: Ahora
-  path: ahora
+- title: Now
+  path: now
   icon: mdi:robot-outline
   type: sections
   max_columns: 3
   badges:
   - type: entity
-    entity: binary_sensor.t3_code_equipo_conectado
+    entity: binary_sensor.t3_code_my_pc_connected
     show_name: true
     color: red
     visibility:
     - condition: state
-      entity: binary_sensor.t3_code_equipo_conectado
+      entity: binary_sensor.t3_code_my_pc_connected
       state: 'off'
   - type: entity
-    entity: binary_sensor.t3_code_equipo_problema_con_proveedores
-    name: Proveedores
+    entity: binary_sensor.t3_code_my_pc_provider_problem
+    name: Providers
     show_name: true
     color: amber
     tap_action:
       action: navigate
-      navigation_path: /t3-code/sistema
+      navigation_path: /t3-code/system
     visibility:
     - condition: state
-      entity: binary_sensor.t3_code_equipo_problema_con_proveedores
+      entity: binary_sensor.t3_code_my_pc_provider_problem
       state: 'on'
   sections:
   - type: grid
@@ -38,34 +38,34 @@ views:
     - condition: or
       conditions:
       - condition: numeric_state
-        entity: sensor.t3_code_equipo_solicitudes_pendientes
+        entity: sensor.t3_code_my_pc_pending_requests
         above: 0
       - condition: state
-        entity: binary_sensor.t3_code_equipo_sesiones_fallidas_en_bandeja
+        entity: binary_sensor.t3_code_my_pc_failed_sessions_in_inbox
         state: 'on'
     cards:
     - type: heading
-      heading: Te necesita
+      heading: Needs you
       icon: mdi:hand-back-right-outline
     - type: custom:t3code-attention-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       grid_options:
         columns: full
   - type: grid
     column_span: 2
     cards:
     - type: custom:t3code-status-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       grid_options:
         columns: full
   - type: grid
     cards:
     - type: heading
-      heading: Hoy
+      heading: Today
       icon: mdi:calendar-today
     - type: tile
-      entity: sensor.t3_code_equipo_coste_hoy
-      name: Coste
+      entity: sensor.t3_code_my_pc_cost_today
+      name: Cost
       color: green
       grid_options:
         columns: 6
@@ -74,8 +74,8 @@ views:
         hours_to_show: 24
       features_position: bottom
     - type: tile
-      entity: sensor.t3_code_equipo_sesiones_en_ejecucion
-      name: Trabajando
+      entity: sensor.t3_code_my_pc_running_sessions
+      name: Working
       color: blue
       grid_options:
         columns: 6
@@ -84,23 +84,23 @@ views:
         hours_to_show: 24
       features_position: bottom
     - type: tile
-      entity: sensor.t3_code_equipo_sesiones_en_bandeja
-      name: Bandeja
+      entity: sensor.t3_code_my_pc_inbox_sessions
+      name: Inbox
       color: indigo
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_prs_abiertas
-      name: PRs abiertas
+      entity: sensor.t3_code_my_pc_open_pull_requests
+      name: Open PRs
       color: purple
       grid_options:
         columns: 6
     - type: heading
-      heading: Equipo
+      heading: Machine
       heading_style: subtitle
       icon: mdi:desktop-tower-monitor
     - type: tile
-      entity: sensor.t3_code_equipo_cpu_del_equipo
+      entity: sensor.t3_code_my_pc_host_cpu
       name: CPU
       color: amber
       grid_options:
@@ -110,8 +110,8 @@ views:
         hours_to_show: 6
       features_position: bottom
     - type: tile
-      entity: sensor.t3_code_equipo_memoria_usada_del_equipo
-      name: Memoria
+      entity: sensor.t3_code_my_pc_host_memory_used
+      name: Memory
       color: deep-orange
       grid_options:
         columns: 6
@@ -120,8 +120,8 @@ views:
         hours_to_show: 6
       features_position: bottom
 
-- title: Uso
-  path: uso
+- title: Usage
+  path: usage
   icon: mdi:chart-bar
   type: sections
   max_columns: 3
@@ -130,7 +130,7 @@ views:
     column_span: 2
     cards:
     - type: heading
-      heading: Coste por día
+      heading: Cost per day
       icon: mdi:chart-bar
     - type: statistics-graph
       title: ''
@@ -141,53 +141,53 @@ views:
       days_to_show: 30
       hide_legend: true
       entities:
-      - entity: t3code:t3_code_equipo_daily_cost
-        name: Coste
+      - entity: t3code:t3_code_my_pc_daily_cost
+        name: Cost
       grid_options:
         columns: full
         rows: 6
   - type: grid
     cards:
     - type: heading
-      heading: Este mes
+      heading: This month
       icon: mdi:calendar-month
     - type: tile
-      entity: sensor.t3_code_equipo_coste_este_mes
-      name: Gastado
+      entity: sensor.t3_code_my_pc_cost_this_month
+      name: Spent
       color: blue
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_prevision_de_coste_del_mes
-      name: Previsión
+      entity: sensor.t3_code_my_pc_projected_cost_this_month
+      name: Forecast
       color: amber
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_coste_medio_diario
-      name: Media diaria
+      entity: sensor.t3_code_my_pc_average_daily_cost
+      name: Daily average
       color: teal
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_coste_hoy
-      name: Hoy
+      entity: sensor.t3_code_my_pc_cost_today
+      name: Today
       color: green
       grid_options:
         columns: 6
     - type: heading
-      heading: Reparto
+      heading: Breakdown
       heading_style: subtitle
       icon: mdi:chart-donut
     - type: custom:t3code-usage-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       period: month
       max_models: 5
       grid_options:
         columns: full
 
-- title: Sesiones
-  path: sesiones
+- title: Sessions
+  path: sessions
   icon: mdi:forum-outline
   type: sections
   max_columns: 3
@@ -196,37 +196,37 @@ views:
     column_span: 2
     cards:
     - type: heading
-      heading: Bandeja
+      heading: Inbox
       icon: mdi:inbox-outline
     - type: custom:t3code-sessions-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       source: inbox
       grid_options:
         columns: full
   - type: grid
     cards:
     - type: heading
-      heading: PRs abiertas
+      heading: Open PRs
       icon: mdi:source-pull
     - type: custom:t3code-prs-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       grid_options:
         columns: full
     - type: heading
-      heading: Últimas 48 h
+      heading: Last 48 h
       icon: mdi:chart-timeline-variant
     - type: history-graph
       hours_to_show: 48
       entities:
-      - entity: sensor.t3_code_equipo_sesiones_en_ejecucion
-        name: Trabajando
-      - entity: sensor.t3_code_equipo_sesiones_esperando_respuesta
-        name: Esperando
-      - entity: sensor.t3_code_equipo_sesiones_en_bandeja
-        name: Bandeja
+      - entity: sensor.t3_code_my_pc_running_sessions
+        name: Working
+      - entity: sensor.t3_code_my_pc_sessions_waiting_for_input
+        name: Waiting
+      - entity: sensor.t3_code_my_pc_inbox_sessions
+        name: Inbox
 
-- title: Proyectos
-  path: proyectos
+- title: Projects
+  path: projects
   icon: mdi:folder-multiple-outline
   type: sections
   max_columns: 3
@@ -235,15 +235,15 @@ views:
     column_span: 3
     cards:
     - type: heading
-      heading: Proyectos
+      heading: Projects
       icon: mdi:folder-multiple-outline
     - type: custom:t3code-projects-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       grid_options:
         columns: full
 
-- title: Sistema
-  path: sistema
+- title: System
+  path: system
   icon: mdi:cog-outline
   type: sections
   max_columns: 3
@@ -251,42 +251,42 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Conexión
+      heading: Connection
       icon: mdi:lan-connect
     - type: tile
-      entity: binary_sensor.t3_code_equipo_conectado
-      name: Conexión
+      entity: binary_sensor.t3_code_my_pc_connected
+      name: Connection
       color: green
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_version_del_servidor
-      name: Versión
+      entity: sensor.t3_code_my_pc_server_version
+      name: Version
       color: blue
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_caducidad_del_token
-      name: Token caduca
+      entity: sensor.t3_code_my_pc_token_expires
+      name: Token expires
       color: amber
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_tamano_de_la_base_de_datos
-      name: Base de datos
+      entity: sensor.t3_code_my_pc_database_size
+      name: Database
       color: purple
       grid_options:
         columns: 6
     - type: tile
-      entity: button.t3_code_equipo_actualizar
-      name: Actualizar
+      entity: button.t3_code_my_pc_refresh
+      name: Refresh
       color: indigo
       hide_state: true
       grid_options:
         columns: 6
     - type: tile
-      entity: button.t3_code_equipo_reconectar
-      name: Reconectar
+      entity: button.t3_code_my_pc_reconnect
+      name: Reconnect
       color: teal
       hide_state: true
       grid_options:
@@ -294,19 +294,19 @@ views:
   - type: grid
     cards:
     - type: heading
-      heading: Proveedores
+      heading: Providers
       icon: mdi:server-network
     - type: custom:t3code-providers-card
-      prefix: t3_code_equipo
+      prefix: t3_code_my_pc
       grid_options:
         columns: full
   - type: grid
     cards:
     - type: heading
-      heading: Equipo
+      heading: Machine
       icon: mdi:desktop-tower-monitor
     - type: tile
-      entity: sensor.t3_code_equipo_cpu_del_equipo
+      entity: sensor.t3_code_my_pc_host_cpu
       name: CPU
       color: amber
       features:
@@ -314,38 +314,38 @@ views:
         hours_to_show: 24
       features_position: bottom
     - type: tile
-      entity: sensor.t3_code_equipo_memoria_usada_del_equipo
-      name: Memoria
+      entity: sensor.t3_code_my_pc_host_memory_used
+      name: Memory
       color: deep-orange
       features:
       - type: trend-graph
         hours_to_show: 24
       features_position: bottom
     - type: heading
-      heading: Programación
+      heading: Schedule
       heading_style: subtitle
       icon: mdi:calendar-clock
       visibility:
       - condition: numeric_state
-        entity: sensor.t3_code_equipo_tareas_programadas
+        entity: sensor.t3_code_my_pc_scheduled_tasks
         above: 0
     - type: tile
-      entity: sensor.t3_code_equipo_tareas_programadas
-      name: Tareas
+      entity: sensor.t3_code_my_pc_scheduled_tasks
+      name: Tasks
       color: blue
       visibility:
       - condition: numeric_state
-        entity: sensor.t3_code_equipo_tareas_programadas
+        entity: sensor.t3_code_my_pc_scheduled_tasks
         above: 0
       grid_options:
         columns: 6
     - type: tile
-      entity: sensor.t3_code_equipo_proxima_ejecucion_programada
-      name: Próxima
+      entity: sensor.t3_code_my_pc_next_scheduled_run
+      name: Next run
       color: teal
       visibility:
       - condition: numeric_state
-        entity: sensor.t3_code_equipo_tareas_programadas
+        entity: sensor.t3_code_my_pc_scheduled_tasks
         above: 0
       grid_options:
         columns: 6
