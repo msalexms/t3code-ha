@@ -120,6 +120,8 @@ class T3CodeData:
     database: dict[str, Any] = field(default_factory=dict)
     usage_today: dict[str, Any] = field(default_factory=dict)
     usage_month: dict[str, Any] = field(default_factory=dict)
+    # Last COST_HISTORY_DAYS days: {"YYYY-MM-DD": {"cost": float, "tokens": int}}.
+    daily_history: dict[str, dict[str, float]] = field(default_factory=dict)
     session: dict[str, Any] = field(default_factory=dict)
     last_event: datetime | None = None
     disconnect_reason: str | None = None
@@ -228,6 +230,8 @@ def summarize_usage(summary: dict[str, Any] | None) -> dict[str, Any]:
     by_provider: Counter[str] = Counter()
     by_day: Counter[str] = Counter()
     tokens_by_day: Counter[str] = Counter()
+    tokens_by_model: Counter[str] = Counter()
+    tokens_by_provider: Counter[str] = Counter()
     for bucket in summary.get("buckets") or []:
         totals = bucket.get("totals") or {}
         bucket_cost = float(bucket.get("costUsd") or 0)
@@ -248,6 +252,8 @@ def summarize_usage(summary: dict[str, Any] | None) -> dict[str, Any]:
         sessions += int(bucket.get("sessions") or 0)
         by_model[str(bucket.get("model"))] += bucket_cost
         by_provider[str(bucket.get("provider"))] += bucket_cost
+        tokens_by_model[str(bucket.get("model"))] += bucket_tokens
+        tokens_by_provider[str(bucket.get("provider"))] += bucket_tokens
         if day := bucket.get("day"):
             by_day[day] += bucket_cost
             tokens_by_day[day] += bucket_tokens
@@ -279,6 +285,8 @@ def summarize_usage(summary: dict[str, Any] | None) -> dict[str, Any]:
         "cost_by_provider": {k: round(v, 4) for k, v in by_provider.most_common()},
         "cost_by_day": {k: round(by_day[k], 2) for k in sorted(by_day)},
         "tokens_by_day": {k: tokens_by_day[k] for k in sorted(tokens_by_day)},
+        "tokens_by_model": dict(tokens_by_model.most_common()),
+        "tokens_by_provider": dict(tokens_by_provider.most_common()),
         "average_daily_usd": average,
         "projected_usd": projected,
         "cache_hit_ratio": round(cache_read / prompt_tokens, 3) if prompt_tokens else None,
@@ -400,13 +408,22 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             except asyncio.CancelledError:
                 raise
             except T3CodeAuthError as err:
-                _LOGGER.error("T3 Code rejected the token: %s", err)
-                self.data.connected = False
-                self.data.disconnect_reason = str(err)
-                self._schedule_push(immediate=True)
-                self._first_sync.set()
-                self.config_entry.async_start_reauth(self.hass)
-                return
+                if await self._token_still_valid():
+                    # A refused socket ticket (e.g. it expired during a slow start)
+                    # is not a revoked token: retry instead of asking the user.
+                    _LOGGER.warning(
+                        "T3 Code refused the socket (%s) but the token is valid; retrying",
+                        err,
+                    )
+                    self.data.disconnect_reason = str(err)
+                else:
+                    _LOGGER.error("T3 Code rejected the token: %s", err)
+                    self.data.connected = False
+                    self.data.disconnect_reason = str(err)
+                    self._schedule_push(immediate=True)
+                    self._first_sync.set()
+                    self.config_entry.async_start_reauth(self.hass)
+                    return
             except T3CodeError as err:
                 self.data.disconnect_reason = str(err)
                 _LOGGER.debug("T3 Code connection failed: %s", err)
@@ -430,6 +447,20 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
                 continue
             await asyncio.sleep(delay)
             delay = min(delay * 2, RECONNECT_MAX)
+
+    async def _token_still_valid(self) -> bool:
+        """Ask the server whether the token works; unreachable counts as valid.
+
+        Only a definite answer from ``/api/auth/session`` (401/403 or
+        ``authenticated: false``) should send the user to reauthentication.
+        """
+        try:
+            await self.client.async_get_auth_session()
+        except T3CodeAuthError:
+            return False
+        except T3CodeError:
+            return True
+        return True
 
     async def _subscribe(self) -> None:
         await self.client.async_subscribe(
@@ -741,9 +772,26 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         history = month_summary
         if not self._cost_history_imported:
             history = await _summary((today - timedelta(days=COST_HISTORY_DAYS - 1)).isoformat())
+        if history is not None and history is not month_summary:
+            self._merge_history(summarize_usage(history))
+        if self.data.usage_month:
+            self._merge_history(self.data.usage_month)
         if history is not None:
             try:
                 await async_import_daily_cost(self.hass, self.config_entry.title, history)
                 self._cost_history_imported = True
             except Exception:  # noqa: BLE001 - charts are a bonus, never break polling
                 _LOGGER.exception("Could not store the daily cost statistics")
+
+    def _merge_history(self, summary: dict[str, Any]) -> None:
+        """Fold a summary's per-day cost and tokens into the rolling history."""
+        history = self.data.daily_history
+        cost_by_day = summary.get("cost_by_day") or {}
+        tokens_by_day = summary.get("tokens_by_day") or {}
+        for day in set(cost_by_day) | set(tokens_by_day):
+            history[day] = {
+                "cost": round(float(cost_by_day.get(day) or 0), 2),
+                "tokens": int(tokens_by_day.get(day) or 0),
+            }
+        cutoff = (dt_util.now().date() - timedelta(days=COST_HISTORY_DAYS - 1)).isoformat()
+        self.data.daily_history = {d: history[d] for d in sorted(history) if d >= cutoff}

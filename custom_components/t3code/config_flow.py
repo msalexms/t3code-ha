@@ -85,13 +85,14 @@ async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]
     return {"session": session, "environment": env, "scopes": scopes}
 
 
-def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+def _user_schema(defaults: Mapping[str, Any], *, token_optional: bool = False) -> vol.Schema:
+    token_key = vol.Optional(CONF_TOKEN) if token_optional else vol.Required(CONF_TOKEN)
     return vol.Schema(
         {
             vol.Required(CONF_URL, default=defaults.get(CONF_URL, DEFAULT_URL)): TextSelector(
                 TextSelectorConfig(type=TextSelectorType.URL)
             ),
-            vol.Required(CONF_TOKEN): TextSelector(
+            token_key: TextSelector(
                 TextSelectorConfig(type=TextSelectorType.PASSWORD)
             ),
             vol.Optional(
@@ -172,16 +173,23 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = {**entry.data, CONF_TOKEN: user_input[CONF_TOKEN]}
+            data = {
+                **entry.data,
+                CONF_URL: normalize_url(user_input.get(CONF_URL) or entry.data[CONF_URL]),
+                CONF_TOKEN: user_input[CONF_TOKEN],
+            }
             if await self._try(data, errors) is not None:
                 return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema(
                 {
+                    vol.Required(CONF_URL, default=entry.data[CONF_URL]): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.URL)
+                    ),
                     vol.Required(CONF_TOKEN): TextSelector(
                         TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    )
+                    ),
                 }
             ),
             errors=errors,
@@ -195,12 +203,18 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input[CONF_URL] = normalize_url(user_input[CONF_URL])
-            if await self._try(user_input, errors) is not None:
-                return self.async_update_reload_and_abort(entry, data=user_input)
+            data = {
+                **entry.data,
+                **user_input,
+                CONF_URL: normalize_url(user_input[CONF_URL]),
+                # A blank token keeps the current one.
+                CONF_TOKEN: (user_input.get(CONF_TOKEN) or "").strip() or entry.data[CONF_TOKEN],
+            }
+            if await self._try(data, errors) is not None:
+                return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_user_schema(user_input or entry.data),
+            data_schema=_user_schema(user_input or entry.data, token_optional=True),
             errors=errors,
         )
 

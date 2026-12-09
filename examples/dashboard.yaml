@@ -146,6 +146,14 @@ views:
       grid_options:
         columns: full
         rows: 6
+    - type: heading
+      heading: Tokens
+      icon: mdi:counter
+    - type: custom:t3code-tokens-card
+      prefix: t3_code_my_pc
+      period: month
+      grid_options:
+        columns: full
   - type: grid
     cards:
     - type: heading

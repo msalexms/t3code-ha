@@ -58,6 +58,8 @@ def test_usage_summary_breakdown_and_cache():
     assert s["cost_by_provider"] == {"claude": 12.5, "antigravity": 1.5}
     assert s["cost_by_model"] == {"claude-opus-5-5": 12.5, "gemini-4-neon": 1.5}
     assert 0.8 < s["cache_hit_ratio"] < 0.9
+    assert s["tokens_by_model"] == {"claude-opus-5-5": 10700, "gemini-4-neon": 2100}
+    assert s["tokens_by_provider"] == {"claude": 10700, "antigravity": 2100}
     assert s["average_daily_usd"] == 14.0
     assert s["projected_usd"] is None
 

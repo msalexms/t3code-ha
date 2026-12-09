@@ -1,0 +1,53 @@
+"""Reconfigure and reauth keep what the user doesn't change."""
+
+from unittest.mock import AsyncMock, patch
+
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+INFO = {"session": {}, "environment": {"environmentId": "env1"}, "scopes": {"orchestration:read"}}
+
+
+def _entry(hass):
+    entry = MockConfigEntry(
+        domain="t3code",
+        unique_id="env1",
+        data={"url": "http://192.168.1.10:3773", "token": "old-token", "verify_ssl": True},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_reconfigure_blank_token_keeps_current(hass):
+    entry = _entry(hass)
+    validate = AsyncMock(return_value=INFO)
+    with (
+        patch("custom_components.t3code.config_flow._validate", validate),
+        patch("custom_components.t3code.async_setup_entry", return_value=True),
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        assert result["type"] is FlowResultType.FORM
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"url": "192.168.1.20:3773", "verify_ssl": True}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["url"] == "http://192.168.1.20:3773"
+    assert entry.data["token"] == "old-token"
+    assert validate.await_args.args[1]["token"] == "old-token"
+
+
+async def test_reauth_keeps_url_and_allows_changing_it(hass):
+    entry = _entry(hass)
+    with (
+        patch("custom_components.t3code.config_flow._validate", AsyncMock(return_value=INFO)),
+        patch("custom_components.t3code.async_setup_entry", return_value=True),
+    ):
+        result = await entry.start_reauth_flow(hass)
+        assert result["step_id"] == "reauth_confirm"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"url": "http://192.168.1.10:3773", "token": "new-token"}
+        )
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["url"] == "http://192.168.1.10:3773"
+    assert entry.data["token"] == "new-token"

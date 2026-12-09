@@ -384,6 +384,12 @@ function resolveHub(hass, config = {}) {
   const prefix = normalizePrefix(config.prefix);
 
   let deviceId = config.device_id || null;
+  // A project or session device was picked: walk up to its T3 Code server.
+  for (let i = 0; deviceId && i < 3; i++) {
+    const parent = hass?.devices?.[deviceId]?.via_device_id;
+    if (!parent) break;
+    deviceId = parent;
+  }
 
   if (!deviceId && prefix) {
     const sensorPrefix = `sensor.${prefix}_`;
@@ -564,6 +570,14 @@ const BASE_STYLES = `
 
   ha-card {
     overflow: hidden;
+  }
+
+  .t3-card-title {
+    padding: 16px 16px 0;
+    font-size: var(--ha-card-header-font-size, 18px);
+    font-weight: 500;
+    color: var(--ha-card-header-color, var(--primary-text-color));
+    line-height: 1.3;
   }
 
   .t3-wrap {
@@ -880,7 +894,12 @@ class T3BaseCard extends HTMLElement {
   }
 
   _ensureChrome(innerHtml) {
-    this.shadowRoot.innerHTML = `<style>${BASE_STYLES}${this._extraStyles()}</style>${innerHtml}`;
+    const title = this._config?.title;
+    const html =
+      title && innerHtml.includes("<ha-card>")
+        ? innerHtml.replace("<ha-card>", `<ha-card><div class="t3-card-title">${esc(title)}</div>`)
+        : innerHtml;
+    this.shadowRoot.innerHTML = `<style>${BASE_STYLES}${this._extraStyles()}</style>${html}`;
   }
 
   _fireMoreInfo(entityId) {
@@ -1788,11 +1807,20 @@ class T3UsageCard extends T3BaseCard {
     const tokObj = getStateObj(this._hass, hub, this._tokensKey());
     const attrs = costObj?.attributes || {};
     const tokAttrs = tokObj?.attributes || {};
-    const maxModels = Number(this._config.max_models || 5);
+    const cfg = this._config;
+    const maxModels = Number(cfg.max_models || 5);
+    const byTokens = cfg.metric === "tokens";
+    const minValue = byTokens ? 0.5 : 0.005;
+    const fmtVal = (v) => (byTokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
+    const showModels = cfg.show_models !== false;
+    const showProviders = cfg.show_providers !== false;
+    const showCache = cfg.show_cache !== false;
 
-    const modelEntries = Object.entries(attrs.cost_by_model || {})
+    const modelEntries = Object.entries(
+      (byTokens ? tokAttrs.tokens_by_model : attrs.cost_by_model) || {}
+    )
       .map(([name, val]) => [name, Number(val || 0)])
-      .filter(([, val]) => val > 0.005)
+      .filter(([, val]) => val > minValue)
       .sort((a, b) => b[1] - a[1]);
 
     const totalModelCost = modelEntries.reduce((acc, [, v]) => acc + v, 0);
@@ -1800,17 +1828,22 @@ class T3UsageCard extends T3BaseCard {
     const otherCost = modelEntries
       .slice(maxModels)
       .reduce((acc, [, v]) => acc + v, 0);
-    if (otherCost > 0.005) {
+    if (otherCost > minValue) {
       topModels.push([t.others, otherCost]);
     }
 
-    const providerEntries = Object.entries(attrs.cost_by_provider || {})
+    const providerEntries = Object.entries(
+      (byTokens ? tokAttrs.tokens_by_provider : attrs.cost_by_provider) || {}
+    )
       .map(([name, val]) => [name, Number(val || 0)])
       .filter(([, val]) => val > 0)
       .sort((a, b) => b[1] - a[1]);
     const totalProviderCost = providerEntries.reduce((acc, [, v]) => acc + v, 0);
 
-    const hasCache = attrs.cache_hit_ratio !== undefined && attrs.cache_hit_ratio !== null;
+    const hasCache =
+      showCache && attrs.cache_hit_ratio !== undefined && attrs.cache_hit_ratio !== null;
+    if (!showModels) topModels.length = 0;
+    if (!showProviders) providerEntries.length = 0;
 
     if (topModels.length === 0 && providerEntries.length === 0 && !hasCache) {
       this._ensureChrome(`
@@ -1846,7 +1879,7 @@ class T3UsageCard extends T3BaseCard {
                         <span class="${name === t.others ? "t3-muted" : "t3-mono"}">${esc(name)}</span>
                       </div>
                       <div class="usg-model-vals t3-num">
-                        <strong>${esc(fmtUsd(val, lang))}</strong>
+                        <strong>${esc(fmtVal(val))}</strong>
                         <span class="usg-pct-pill">${Math.round(pct)} %</span>
                       </div>
                     </div>
@@ -1883,7 +1916,7 @@ class T3UsageCard extends T3BaseCard {
                   <span class="usg-legend-item t3-num">
                     <span class="t3-dot" style="background: ${color}"></span>
                     <span class="t3-muted">${esc(name)}</span>
-                    <strong>${esc(fmtUsd(val, lang))}</strong>
+                    <strong>${esc(fmtVal(val))}</strong>
                   </span>
                 `;
               })
@@ -3125,6 +3158,545 @@ class T3ProvidersCard extends T3BaseCard {
   }
 }
 
+/* ============================================================================
+ * Shared bits for the usage-focused cards (tokens, summary, daily chart)
+ * ========================================================================== */
+const USAGE_TEXT = {
+  en: {
+    tokens: "tokens",
+    thisMonth: "this month",
+    today: "today",
+    sessions: (n) => (Number(n) === 1 ? "1 session" : `${n} sessions`),
+    cacheHit: (pct) => `${pct} cache hit rate`,
+    input: "Input",
+    output: "Output",
+    cacheRead: "Cache read",
+    cacheWrite: "Cache write",
+    split: "Token mix",
+    perDay: "Per day",
+    byModel: "By model",
+    others: "Others",
+    spent: "Spent",
+    forecast: "Forecast",
+    dailyAvg: "Daily average",
+    todayLabel: "Today",
+    monthTokens: "This month",
+    average: "avg",
+    lastDays: (n) => `Last ${n} days`,
+    noData: "No usage data yet",
+    peak: "Peak",
+    total: "Total",
+  },
+  es: {
+    tokens: "tokens",
+    thisMonth: "este mes",
+    today: "hoy",
+    sessions: (n) => (Number(n) === 1 ? "1 sesión" : `${n} sesiones`),
+    cacheHit: (pct) => `${pct} de aciertos de caché`,
+    input: "Entrada",
+    output: "Salida",
+    cacheRead: "Lectura de caché",
+    cacheWrite: "Escritura de caché",
+    split: "Reparto de tokens",
+    perDay: "Por día",
+    byModel: "Por modelo",
+    others: "Otros",
+    spent: "Gastado",
+    forecast: "Previsión",
+    dailyAvg: "Media diaria",
+    todayLabel: "Hoy",
+    monthTokens: "Este mes",
+    average: "media",
+    lastDays: (n) => `Últimos ${n} días`,
+    noData: "Aún no hay datos de uso",
+    peak: "Máximo",
+    total: "Total",
+  },
+};
+
+const SPLIT_COLORS = {
+  input: "#3b82f6",
+  output: "#a855f7",
+  cache_read: "#14b8a6",
+  cache_write: "#f59e0b",
+};
+
+const USAGE_STYLES = `
+  .use-hero { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .use-hero-num { font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--primary-text-color); }
+  .use-hero-unit { font-size: 14px; color: var(--secondary-text-color); }
+  .use-hero-sub { margin-top: 4px; font-size: 12.5px; color: var(--secondary-text-color); }
+  .use-section + .use-section, .use-hero-block + .use-section {
+    margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--t3-divider);
+  }
+  .use-stack { height: 10px; border-radius: 999px; background: var(--t3-surface);
+    overflow: hidden; display: flex; gap: 2px; margin-bottom: 10px; }
+  .use-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px 18px; }
+  .use-legend-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+  .use-legend-item .t3-dot { flex-shrink: 0; }
+  .use-legend-item .lbl { color: var(--secondary-text-color); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .use-legend-item .val { margin-left: auto; font-weight: 600; color: var(--primary-text-color); flex-shrink: 0; }
+  .use-legend-item .pct { font-size: 11px; color: var(--secondary-text-color); min-width: 30px;
+    text-align: right; flex-shrink: 0; }
+  .use-rows { display: flex; flex-direction: column; gap: 10px; }
+  .use-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-size: 13px; }
+  .use-row-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .use-row-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .use-track { height: 6px; border-radius: 999px; background: var(--t3-surface); overflow: hidden; }
+  .use-fill { height: 100%; border-radius: 999px; }
+  .use-chart { position: relative; }
+  .use-chart svg { display: block; width: 100%; height: var(--use-chart-h, 140px); overflow: visible; }
+  .use-chart rect.bar { fill: var(--use-bar, var(--t3-blue)); opacity: 0.85; }
+  .use-chart rect.bar.today { opacity: 1; fill: var(--use-bar-today, var(--use-bar, var(--t3-blue))); }
+  .use-chart rect.bar:hover { opacity: 1; }
+  .use-chart line.avg { stroke: var(--secondary-text-color); stroke-dasharray: 4 4; stroke-width: 1; opacity: 0.7; }
+  .use-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--secondary-text-color); }
+  .use-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--secondary-text-color); }
+  .use-chart-head strong { color: var(--primary-text-color); font-size: 13px; }
+  .use-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  .use-stat { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px;
+    background: var(--t3-surface); border: 1px solid var(--t3-divider); cursor: pointer; min-width: 0; }
+  .use-stat:hover { background: var(--t3-surface-hover); }
+  .use-stat-label { font-size: 12.5px; color: var(--secondary-text-color); }
+  .use-stat-value { font-size: 17px; font-weight: 700; color: var(--primary-text-color); white-space: nowrap; }
+`;
+
+function usageText(hass) {
+  return USAGE_TEXT[getLang(hass)];
+}
+
+function numState(stateObj) {
+  if (!stateObj || stateObj.state === "unavailable" || stateObj.state === "unknown") return null;
+  const n = Number(stateObj.state);
+  return Number.isFinite(n) ? n : null;
+}
+
+function isoDay(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function fmtDay(day, lang) {
+  const date = new Date(`${day}T12:00:00`);
+  try {
+    return date.toLocaleDateString(lang === "es" ? "es-ES" : "en-US", { month: "short", day: "numeric" });
+  } catch {
+    return day.slice(5);
+  }
+}
+
+/** Continuous series for the last `days` days ending today (missing days are 0). */
+function dailySeries(byDay, days) {
+  const out = [];
+  const today = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+    const key = isoDay(d);
+    out.push([key, Number((byDay || {})[key] || 0)]);
+  }
+  return out;
+}
+
+function barChartHtml(series, { fmt, lang, showAverage = true, title = "" }) {
+  const max = Math.max(...series.map(([, v]) => v), 0);
+  const n = series.length;
+  const w = 10;
+  const h = 100;
+  const todayKey = isoDay(new Date());
+  const nonZero = series.filter(([, v]) => v > 0);
+  const avg = nonZero.length ? nonZero.reduce((a, [, v]) => a + v, 0) / nonZero.length : 0;
+  const bars = series
+    .map(([day, v], i) => {
+      const bh = max > 0 ? Math.max(v > 0 ? 1.5 : 0, (v / max) * h) : 0;
+      return `<rect class="bar${day === todayKey ? " today" : ""}" x="${i * w + 1.5}" y="${(h - bh).toFixed(2)}" width="${w - 3}" height="${bh.toFixed(2)}" rx="1.5"><title>${esc(fmtDay(day, lang))}: ${esc(fmt(v))}</title></rect>`;
+    })
+    .join("");
+  const avgLine =
+    showAverage && avg > 0 && max > 0
+      ? `<line class="avg" x1="0" x2="${n * w}" y1="${(h - (avg / max) * h).toFixed(2)}" y2="${(h - (avg / max) * h).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`
+      : "";
+  const ut = USAGE_TEXT[lang];
+  return `
+    <div class="use-chart">
+      <div class="use-chart-head">
+        <span>${esc(title)}</span>
+        <span>${esc(ut.peak)} <strong class="t3-num">${esc(fmt(max))}</strong>${
+          showAverage && avg > 0 ? ` · ${esc(ut.average)} <strong class="t3-num">${esc(fmt(avg))}</strong>` : ""
+        }</span>
+      </div>
+      <svg viewBox="0 0 ${n * w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(title)}">${bars}${avgLine}</svg>
+      <div class="use-axis"><span>${esc(fmtDay(series[0][0], lang))}</span><span>${esc(fmtDay(series[n - 1][0], lang))}</span></div>
+    </div>
+  `;
+}
+
+function rankedRowsHtml(entries, { fmt, maxItems, othersLabel }) {
+  const sorted = entries
+    .map(([k, v]) => [k, Number(v || 0)])
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = sorted.reduce((a, [, v]) => a + v, 0);
+  const top = sorted.slice(0, maxItems);
+  const rest = sorted.slice(maxItems).reduce((a, [, v]) => a + v, 0);
+  if (rest > 0) top.push([othersLabel, rest]);
+  return `<div class="use-rows">${top
+    .map(([name, v], idx) => {
+      const color = name === othersLabel ? MODEL_COLORS[5] : MODEL_COLORS[idx % (MODEL_COLORS.length - 1)];
+      const pct = total > 0 ? (v / total) * 100 : 0;
+      return `
+        <div>
+          <div class="use-row-top">
+            <div class="use-row-name"><span class="t3-dot" style="background:${color}"></span><span class="${name === othersLabel ? "t3-muted" : "t3-mono"}">${esc(name)}</span></div>
+            <div class="t3-num"><strong>${esc(fmt(v))}</strong> <span class="t3-muted">${Math.round(pct)}%</span></div>
+          </div>
+          <div class="use-track"><div class="use-fill" style="width:${Math.max(2, pct).toFixed(1)}%;background:${color}"></div></div>
+        </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function emptyCardHtml(icon, text) {
+  return `
+    <ha-card>
+      <div class="t3-wrap">
+        <div class="t3-empty">
+          <div class="t3-icon-circle tone-neutral"><ha-icon icon="${icon}"></ha-icon></div>
+          <div class="t3-empty-title">${esc(text)}</div>
+        </div>
+      </div>
+    </ha-card>`;
+}
+
+/* ============================================================================
+ * 8. t3code-tokens-card
+ * ========================================================================== */
+class T3TokensCard extends T3BaseCard {
+  getCardSize() {
+    return 5;
+  }
+
+  _key() {
+    return this._config.period === "today" ? "tokens_today" : "tokens_month";
+  }
+
+  _signature(hub) {
+    return entityStateSig(this._hass, hub, [this._key(), "tokens_month"]);
+  }
+
+  _extraStyles() {
+    return USAGE_STYLES;
+  }
+
+  _render(hub) {
+    const lang = getLang(this._hass);
+    const ut = usageText(this._hass);
+    const cfg = this._config;
+    const obj = getStateObj(this._hass, hub, this._key());
+    const total = numState(obj);
+    if (total === null) {
+      this._ensureChrome(emptyCardHtml("mdi:counter", ut.noData));
+      return;
+    }
+    const a = obj.attributes || {};
+    const fmt = (v) => fmtCompact(v, lang);
+    const subParts = [cfg.period === "today" ? ut.today : ut.thisMonth];
+    if (a.sessions) subParts.push(ut.sessions(a.sessions));
+    if (a.cache_hit_ratio !== undefined && a.cache_hit_ratio !== null) {
+      subParts.push(ut.cacheHit(fmtPct(a.cache_hit_ratio, lang, 1)));
+    }
+    const hero = `
+      <div class="use-hero-block" data-action="more-info" data-entity-id="${esc(obj.entity_id)}" style="cursor:pointer">
+        <div class="use-hero"><span class="use-hero-num t3-num">${esc(fmt(total))}</span><span class="use-hero-unit">${esc(ut.tokens)}</span></div>
+        <div class="use-hero-sub">${esc(subParts.join(" · "))}</div>
+      </div>`;
+
+    let split = "";
+    if (cfg.show_split !== false) {
+      const parts = [
+        ["input", ut.input, Number(a.input_tokens || 0)],
+        ["output", ut.output, Number(a.output_tokens || 0)],
+        ["cache_read", ut.cacheRead, Number(a.cache_read_tokens || 0)],
+        ["cache_write", ut.cacheWrite, Number(a.cache_write_tokens || 0)],
+      ];
+      const sum = parts.reduce((acc, [, , v]) => acc + v, 0);
+      if (sum > 0) {
+        split = `
+          <div class="use-section">
+            <div class="t3-section-label">${esc(ut.split)}</div>
+            <div class="use-stack">${parts
+              .filter(([, , v]) => v > 0)
+              .map(([k, , v]) => `<div style="width:${((v / sum) * 100).toFixed(2)}%;background:${SPLIT_COLORS[k]}"></div>`)
+              .join("")}</div>
+            <div class="use-legend">${parts
+              .map(
+                ([k, label, v]) => `
+                <div class="use-legend-item t3-num">
+                  <span class="t3-dot" style="background:${SPLIT_COLORS[k]}"></span>
+                  <span class="lbl">${esc(label)}</span>
+                  <span class="val">${esc(fmt(v))}</span>
+                  <span class="pct">${Math.round((v / sum) * 100)}%</span>
+                </div>`
+              )
+              .join("")}</div>
+          </div>`;
+      }
+    }
+
+    let chart = "";
+    if (cfg.show_chart !== false) {
+      const month = getStateObj(this._hass, hub, "tokens_month")?.attributes || {};
+      const byDay = month.tokens_history || month.tokens_by_day;
+      const days = Math.max(7, Math.min(60, Number(cfg.days || 30)));
+      if (byDay && Object.keys(byDay).length) {
+        chart = `<div class="use-section" style="--use-bar: var(--t3-purple)">${barChartHtml(dailySeries(byDay, days), {
+          fmt,
+          lang,
+          title: `${ut.perDay} · ${ut.lastDays(days)}`,
+        })}</div>`;
+      }
+    }
+
+    let models = "";
+    if (cfg.show_models !== false && a.tokens_by_model && Object.keys(a.tokens_by_model).length) {
+      models = `
+        <div class="use-section">
+          <div class="t3-section-label">${esc(ut.byModel)}</div>
+          ${rankedRowsHtml(Object.entries(a.tokens_by_model), {
+            fmt,
+            maxItems: Number(cfg.max_models || 5),
+            othersLabel: ut.others,
+          })}
+        </div>`;
+    }
+
+    this._ensureChrome(`<ha-card><div class="t3-wrap">${hero}${split}${chart}${models}</div></ha-card>`);
+    this._bindClicks(this.shadowRoot);
+  }
+}
+
+/* ============================================================================
+ * 9. t3code-summary-card: spent / forecast / daily average / today
+ * ========================================================================== */
+class T3SummaryCard extends T3BaseCard {
+  getCardSize() {
+    return 2;
+  }
+
+  _keys() {
+    return this._config.metric === "tokens"
+      ? ["tokens_month", "tokens_today"]
+      : ["cost_month", "cost_month_projected", "cost_daily_average", "cost_today"];
+  }
+
+  _signature(hub) {
+    return entityStateSig(this._hass, hub, this._keys());
+  }
+
+  _extraStyles() {
+    return USAGE_STYLES;
+  }
+
+  _render(hub) {
+    const lang = getLang(this._hass);
+    const ut = usageText(this._hass);
+    const get = (k) => getStateObj(this._hass, hub, k);
+    let stats;
+    if (this._config.metric === "tokens") {
+      const month = get("tokens_month");
+      const today = get("tokens_today");
+      const total = numState(month);
+      const now = new Date();
+      const elapsed = now.getDate();
+      const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const avg = total !== null ? total / Math.max(1, elapsed) : null;
+      const fmt = (v) => (v === null ? "—" : fmtCompact(v, lang));
+      stats = [
+        [ut.monthTokens, fmt(total), "mdi:counter", "tone-blue", month],
+        [ut.forecast, fmt(avg === null ? null : avg * monthDays), "mdi:trending-up", "tone-amber", month],
+        [ut.dailyAvg, fmt(avg), "mdi:calendar-blank", "tone-teal", month],
+        [ut.todayLabel, fmt(numState(today)), "mdi:calendar-today", "tone-green", today],
+      ];
+    } else {
+      const fmt = (o) => (numState(o) === null ? "—" : fmtUsd(numState(o), lang));
+      stats = [
+        [ut.spent, fmt(get("cost_month")), "mdi:cash-multiple", "tone-blue", get("cost_month")],
+        [ut.forecast, fmt(get("cost_month_projected")), "mdi:trending-up", "tone-amber", get("cost_month_projected")],
+        [ut.dailyAvg, fmt(get("cost_daily_average")), "mdi:calendar-blank", "tone-teal", get("cost_daily_average")],
+        [ut.todayLabel, fmt(get("cost_today")), "mdi:calendar-today", "tone-green", get("cost_today")],
+      ];
+    }
+    if (stats.every(([, , , , obj]) => !obj)) {
+      this._ensureChrome(emptyCardHtml("mdi:cash-multiple", ut.noData));
+      return;
+    }
+    this._ensureChrome(`
+      <ha-card><div class="t3-wrap"><div class="use-stats">
+        ${stats
+          .map(
+            ([label, value, icon, tone, obj]) => `
+            <div class="use-stat" data-action="more-info" data-entity-id="${esc(obj?.entity_id || "")}">
+              <div class="t3-icon-circle ${tone}"><ha-icon icon="${icon}"></ha-icon></div>
+              <div style="min-width:0">
+                <div class="use-stat-label">${esc(label)}</div>
+                <div class="use-stat-value t3-num">${esc(value)}</div>
+              </div>
+            </div>`
+          )
+          .join("")}
+      </div></div></ha-card>`);
+    this._bindClicks(this.shadowRoot);
+  }
+}
+
+/* ============================================================================
+ * 10. t3code-daily-chart-card: cost or tokens per day
+ * ========================================================================== */
+class T3DailyChartCard extends T3BaseCard {
+  getCardSize() {
+    return 3;
+  }
+
+  _key() {
+    return this._config.metric === "tokens" ? "tokens_month" : "cost_month";
+  }
+
+  _signature(hub) {
+    return entityStateSig(this._hass, hub, [this._key()]);
+  }
+
+  _extraStyles() {
+    return USAGE_STYLES;
+  }
+
+  _render(hub) {
+    const lang = getLang(this._hass);
+    const ut = usageText(this._hass);
+    const cfg = this._config;
+    const byTokens = cfg.metric === "tokens";
+    const a = getStateObj(this._hass, hub, this._key())?.attributes || {};
+    const byDay = byTokens ? a.tokens_history || a.tokens_by_day : a.cost_history || a.cost_by_day;
+    if (!byDay || !Object.keys(byDay).length) {
+      this._ensureChrome(emptyCardHtml("mdi:chart-bar", ut.noData));
+      return;
+    }
+    const days = Math.max(7, Math.min(60, Number(cfg.days || 30)));
+    const fmt = (v) => (byTokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
+    const height = Math.max(80, Math.min(400, Number(cfg.height || 140)));
+    const color = cfg.color ? `--use-bar:${esc(cfg.color)};` : byTokens ? "--use-bar: var(--t3-purple);" : "";
+    this._ensureChrome(`
+      <ha-card><div class="t3-wrap" style="--use-chart-h:${height}px;${color}">
+        ${barChartHtml(dailySeries(byDay, days), {
+          fmt,
+          lang,
+          showAverage: cfg.show_average !== false,
+          title: ut.lastDays(days),
+        })}
+      </div></ha-card>`);
+  }
+}
+
+/* ============================================================================
+ * Visual editors (Home Assistant renders these with ha-form)
+ * ========================================================================== */
+const EDITOR_LABELS = {
+  title: "Title",
+  device_id: "T3 Code instance",
+  period: "Period",
+  metric: "Measure",
+  max_models: "Models to list",
+  show_models: "Show models",
+  show_providers: "Show providers",
+  show_cache: "Show cache efficiency",
+  show_split: "Show token mix",
+  show_chart: "Show per-day chart",
+  show_average: "Show average line",
+  days: "Days to show",
+  height: "Chart height (px)",
+  color: "Bar color",
+  hide_when_empty: "Hide when there's nothing pending",
+  source: "Sessions to list",
+};
+
+const EDITOR_HELPERS = {
+  title: "Optional heading shown at the top of the card.",
+  device_id: "Only needed if you have more than one T3 Code server.",
+  color: "Any CSS color, e.g. #22c55e or var(--accent-color).",
+};
+
+const F = {
+  title: { name: "title", selector: { text: {} } },
+  device: { name: "device_id", selector: { device: { filter: { integration: CARD_PREFIX } } } },
+  period: {
+    name: "period",
+    selector: { select: { mode: "dropdown", options: [{ value: "month", label: "This month" }, { value: "today", label: "Today" }] } },
+  },
+  metric: {
+    name: "metric",
+    selector: { select: { mode: "dropdown", options: [{ value: "cost", label: "Cost" }, { value: "tokens", label: "Tokens" }] } },
+  },
+  maxModels: { name: "max_models", selector: { number: { min: 1, max: 15, mode: "box" } } },
+  days: { name: "days", selector: { number: { min: 7, max: 60, mode: "slider" } } },
+  bool: (name) => ({ name, selector: { boolean: {} } }),
+};
+
+function editorForm(fields) {
+  return {
+    schema: [F.title, ...fields, F.device],
+    computeLabel: (schema) => EDITOR_LABELS[schema.name] || schema.name,
+    computeHelper: (schema) => EDITOR_HELPERS[schema.name],
+  };
+}
+
+const CARD_EDITORS = {
+  T3AttentionCard: () => editorForm([F.bool("hide_when_empty")]),
+  T3StatusCard: () => editorForm([]),
+  T3UsageCard: () =>
+    editorForm([
+      F.period,
+      F.metric,
+      { type: "grid", name: "", schema: [F.bool("show_models"), F.bool("show_providers"), F.bool("show_cache")] },
+      F.maxModels,
+    ]),
+  T3SessionsCard: () =>
+    editorForm([
+      {
+        name: "source",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "inbox", label: "Inbox" },
+              { value: "running", label: "Running" },
+              { value: "failed", label: "Failed" },
+            ],
+          },
+        },
+      },
+    ]),
+  T3PrsCard: () => editorForm([]),
+  T3ProjectsCard: () => editorForm([]),
+  T3ProvidersCard: () => editorForm([]),
+  T3TokensCard: () =>
+    editorForm([
+      F.period,
+      { type: "grid", name: "", schema: [F.bool("show_split"), F.bool("show_chart"), F.bool("show_models")] },
+      F.days,
+      F.maxModels,
+    ]),
+  T3SummaryCard: () => editorForm([F.metric]),
+  T3DailyChartCard: () =>
+    editorForm([
+      F.metric,
+      F.days,
+      F.bool("show_average"),
+      { name: "height", selector: { number: { min: 80, max: 400, step: 10, mode: "box" } } },
+      { name: "color", selector: { text: {} } },
+    ]),
+};
+
 const CARD_DEFS = [
   {
     tag: "t3code-attention-card",
@@ -3168,10 +3740,32 @@ const CARD_DEFS = [
     name: "T3 Code: Providers",
     description: "Provider health, versions and active session counts",
   },
+  {
+    tag: "t3code-tokens-card",
+    klass: T3TokensCard,
+    name: "T3 Code: Tokens",
+    description: "Token totals, input/output/cache mix, tokens per day and per model",
+  },
+  {
+    tag: "t3code-summary-card",
+    klass: T3SummaryCard,
+    name: "T3 Code: Monthly summary",
+    description: "Spent, forecast, daily average and today, in cost or tokens",
+  },
+  {
+    tag: "t3code-daily-chart-card",
+    klass: T3DailyChartCard,
+    name: "T3 Code: Daily chart",
+    description: "Cost or tokens per day for up to the last 60 days",
+  },
 ];
 
 window.customCards = window.customCards || [];
 for (const def of CARD_DEFS) {
+  const editor = CARD_EDITORS[def.klass.name];
+  if (editor && !Object.prototype.hasOwnProperty.call(def.klass, "getConfigForm")) {
+    def.klass.getConfigForm = editor;
+  }
   if (!customElements.get(def.tag)) {
     customElements.define(def.tag, def.klass);
   }
@@ -3201,7 +3795,7 @@ const STRATEGY_TEXT = {
     dailyAvg: "Media diaria", breakdown: "Reparto", last48: "Últimas 48 h", waiting: "Esperando",
     connection: "Conexión", version: "Versión", tokenExpires: "Token caduca", database: "Base de datos",
     refresh: "Actualizar", reconnect: "Reconectar", providers: "Proveedores", schedule: "Programación",
-    tasks: "Tareas", next: "Próxima",
+    tasks: "Tareas", next: "Próxima", tokens: "Tokens",
     missing: "No se encontró ninguna instancia de T3 Code. Añade la integración en *Ajustes → Dispositivos y servicios*.",
   },
   en: {
@@ -3213,7 +3807,7 @@ const STRATEGY_TEXT = {
     dailyAvg: "Daily average", breakdown: "Breakdown", last48: "Last 48 h", waiting: "Waiting",
     connection: "Connection", version: "Version", tokenExpires: "Token expires", database: "Database",
     refresh: "Refresh", reconnect: "Reconnect", providers: "Providers", schedule: "Schedule",
-    tasks: "Tasks", next: "Next",
+    tasks: "Tasks", next: "Next", tokens: "Tokens",
     missing: "No T3 Code instance found. Add the integration in *Settings → Devices & services*.",
   },
 };
@@ -3329,6 +3923,9 @@ function buildT3Dashboard(config, hass) {
             entities: [{ entity: statisticId, name: T.cost }],
             grid_options: { columns: "full", rows: 6 },
           },
+          ...(id("tokens_month")
+            ? [heading(T.tokens, "mdi:counter"), custom("tokens", { period: "month" })]
+            : []),
         ],
       },
       {

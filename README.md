@@ -98,7 +98,7 @@ with no other effect.
 | Scheduled tasks · Next scheduled run | |
 | Providers ready | Plus one status sensor per enabled provider (Claude, Codex, OpenCode…) with its version and session count |
 | Host CPU / Host memory used / Host memory available | |
-| Cost today · Tokens today · Cost this month · Tokens this month | From T3 Code's usage analyzer. The monthly sensor includes `cost_by_day`, `cost_by_model`, `cost_by_provider` and `cache_hit_ratio` |
+| Cost today · Tokens today · Cost this month · Tokens this month | From T3 Code's usage analyzer. The cost sensors include `cost_by_day`, `cost_by_model`, `cost_by_provider` and `cache_hit_ratio`; the token sensors include `tokens_by_day`, `tokens_by_model`, `tokens_by_provider` and the input/output/cache split |
 | Projected cost this month · Average daily cost | End-of-month projection at the current pace |
 | Database size · Server version · Token expires | Diagnostics |
 
@@ -140,8 +140,9 @@ language.
 - **Now:** what's happening in one line ("1 session working"), a card for each active session with
   project, model, branch, a live timer, a stop button and its goal, plus a *Needs you* block with
   buttons to approve or decline requests right away.
-- **Usage:** cost per day (last 30 days), spent so far, forecast, daily average, and a breakdown
-  by model and provider with cache savings.
+- **Usage:** cost per day (last 30 days), spent so far, forecast, daily average, a breakdown
+  by model and provider with cache savings, and a *Tokens* section (token mix, tokens per day and
+  tokens by model).
 - **Sessions:** a filterable inbox with quick actions (stop or settle), open PRs with `+/−`,
   and the last 48 hours of activity.
 - **Projects:** a searchable table with activity filters, proportional bars and live status.
@@ -161,8 +162,9 @@ Ways to use it:
     type: custom:t3code
   ```
 
-- **Individual cards:** in any dashboard, *Add card* → search for "T3 Code". The cards work
-  without any configuration; with several T3 Code instances you can pin one with `device_id`.
+- **Individual cards:** every block of the dashboard is also a standalone card. In any dashboard,
+  *Add card* → search for "T3 Code". The cards work without any configuration and have a visual
+  editor; with several T3 Code instances you can pin one with `device_id`.
 
 ### Cards
 
@@ -174,11 +176,46 @@ Spanish), and show action buttons when the token has the `orchestration:operate`
 |---|---|
 | `custom:t3code-status-card` | Live summary and running sessions |
 | `custom:t3code-attention-card` | Pending requests (approve/decline) and failures |
-| `custom:t3code-usage-card` | Cost by model, providers and cache savings |
+| `custom:t3code-tokens-card` | Token total, token mix (input, output, cache read/write), tokens per day and tokens by model |
+| `custom:t3code-summary-card` | Spent / forecast / daily average / today, in cost or tokens |
+| `custom:t3code-daily-chart-card` | Bar chart of cost or tokens per day with an average line |
+| `custom:t3code-usage-card` | Breakdown by model and provider (cost or tokens) with cache savings |
 | `custom:t3code-sessions-card` | Inbox or session table with filters and actions |
 | `custom:t3code-prs-card` | Open pull requests with `+/−` lines |
 | `custom:t3code-projects-card` | Searchable project table with filters |
 | `custom:t3code-providers-card` | Status, version, sessions and warnings for each provider |
+
+### Card options
+
+Every card can be configured from the visual editor (click the card in edit mode), or in YAML.
+All options are optional. Every card accepts:
+
+- `title`: a heading at the top of the card.
+- `device_id`: which T3 Code server to show (only needed with more than one).
+
+| Card | Options (default first) |
+|---|---|
+| Tokens | `period`: `month` / `today` · `show_split`, `show_chart`, `show_models`: `true` / `false` · `days`: `30` (7–60) · `max_models`: `5` |
+| Monthly summary | `metric`: `cost` / `tokens` |
+| Daily chart | `metric`: `cost` / `tokens` · `days`: `30` (7–60) · `show_average`: `true` / `false` · `height`: `140` (80–400 px) · `color`: any CSS color |
+| Breakdown (usage) | `period`: `month` / `today` · `metric`: `cost` / `tokens` · `show_models`, `show_providers`, `show_cache`: `true` / `false` · `max_models`: `5` |
+| Needs attention | `hide_when_empty`: `false` / `true` |
+| Sessions | `source`: `inbox` / `running` / `failed` |
+
+For example, a compact token card for today and a green 14-day token chart:
+
+```yaml
+type: custom:t3code-tokens-card
+title: Tokens today
+period: today
+show_chart: false
+---
+type: custom:t3code-daily-chart-card
+title: Tokens per day
+metric: tokens
+days: 14
+color: "#22c55e"
+```
 
 ### YAML example
 
@@ -325,6 +362,8 @@ once it's back.
 | Cost sensors are empty | The token doesn't have `diagnostics:read`, or *Usage and cost sensors* is turned off. |
 | Entities are *unavailable* | The WebSocket connection dropped; check *Connected* and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
 | The dashboard says *Timeout waiting for strategy element* | The browser still has the old frontend cached. Reload with Ctrl+F5. |
+| Cards show *Configuration error* right after an update | The browser still has the old card code cached. Reload with Ctrl+F5. |
+| The token stopped working, or T3 Code moved to another IP | You don't need to delete the integration: *Settings → Devices & services → T3 Code → ⋮ → Reconfigure* lets you change the URL and keep the current token (leave the token field blank). If Home Assistant asks you to re-authenticate, the URL is pre-filled. |
 
 For more detail, enable debug logging in `configuration.yaml` and download the diagnostics
 from *Settings → Devices & services → T3 Code → ⋮ → Download diagnostics* (the token is redacted):

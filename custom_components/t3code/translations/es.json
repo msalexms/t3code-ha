@@ -18,7 +18,8 @@
         "title": "Reautenticar T3 Code",
         "description": "El token de {url} ya no es válido. Crea uno nuevo con `t3 auth session issue` y pégalo aquí.",
         "data": {
-          "token": "Token de acceso"
+          "token": "Token de acceso",
+          "url": "URL del servidor"
         }
       },
       "reconfigure": {
@@ -27,6 +28,9 @@
           "url": "URL del servidor",
           "token": "Token de acceso",
           "verify_ssl": "Verificar certificado SSL"
+        },
+        "data_description": {
+          "token": "Déjalo vacío para mantener el token actual."
         }
       }
     },

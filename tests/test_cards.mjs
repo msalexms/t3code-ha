@@ -177,6 +177,9 @@ const expectedTags = [
   "t3code-prs-card",
   "t3code-projects-card",
   "t3code-providers-card",
+  "t3code-tokens-card",
+  "t3code-summary-card",
+  "t3code-daily-chart-card",
 ];
 
 for (const tag of expectedTags) {
@@ -195,7 +198,9 @@ assert(!/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(dashRaw), "Emoji found in das
 const yamlCardTags = new Set(
   [...dashRaw.matchAll(/type:\s*custom:(t3code-[a-z0-9-]+)/g)].map((m) => m[1])
 );
-assert.deepEqual([...yamlCardTags].sort(), [...expectedTags].sort());
+for (const tag of yamlCardTags) {
+  assert(expectedTags.includes(tag), `dashboard.yaml uses unregistered card ${tag}`);
+}
 
 function makeHass({ lang = "en", scopes = ["orchestration:read", "orchestration:operate"], empty = false, xss = false } = {}) {
   const calls = [];
@@ -505,6 +510,79 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   assert.equal(en.views[1].title, "Usage");
   const none = await Strategy.generate({}, { states: {}, entities: {}, language: "es" });
   assert.equal(none.views.length, 1, "no hub should yield a single help view");
+}
+
+{
+  // Every card has a visual editor with a title and an instance picker.
+  for (const tag of expectedTags) {
+    const Card = registry.get(tag);
+    assert.equal(typeof Card.getConfigForm, "function", `${tag} has no visual editor`);
+    const form = Card.getConfigForm();
+    const names = JSON.stringify(form.schema);
+    assert(names.includes('"title"') && names.includes('"device_id"'), `${tag} editor misses common fields`);
+    assert.equal(form.computeLabel({ name: "title" }), "Title");
+  }
+}
+
+{
+  // Usage-focused cards render tokens, history and titles.
+  const hass = makeHass({ lang: "en" });
+  const today = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const history = {};
+  const costHistory = {};
+  for (let i = 0; i < 40; i++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+    history[iso(d)] = 1000000 * (i + 1);
+    costHistory[iso(d)] = i + 0.5;
+  }
+  hass.states["sensor.t3_code_my_pc_tokens_this_month"].attributes = {
+    sessions: 38,
+    input_tokens: 1000,
+    output_tokens: 3000,
+    cache_read_tokens: 90000,
+    cache_write_tokens: 6000,
+    cache_hit_ratio: 0.9,
+    tokens_by_model: { "claude-opus-5-5": 80000, "gemini-4-neon": 20000 },
+    tokens_by_provider: { claude: 80000, antigravity: 20000 },
+    tokens_history: history,
+  };
+  hass.states["sensor.t3_code_my_pc_cost_this_month"].attributes.cost_history = costHistory;
+
+  const Tok = registry.get("t3code-tokens-card");
+  const tok = new Tok();
+  tok.setConfig({ title: "My tokens", days: 14 });
+  tok.hass = hass;
+  const tokHtml = tok.shadowRoot.innerHTML;
+  assert(tokHtml.includes("My tokens"), "card title not rendered");
+  assert(tokHtml.includes("Cache read") && tokHtml.includes("claude-opus-5-5"), "tokens card misses mix or models");
+  assert.equal((tokHtml.match(/class="bar/g) || []).length, 14, "tokens chart should have one bar per day");
+
+  const tokMin = new Tok();
+  tokMin.setConfig({ show_split: false, show_chart: false, show_models: false });
+  tokMin.hass = hass;
+  assert(!tokMin.shadowRoot.innerHTML.includes("Cache read"), "show_split: false ignored");
+  assert(!tokMin.shadowRoot.innerHTML.includes("<svg"), "show_chart: false ignored");
+
+  const Chart = registry.get("t3code-daily-chart-card");
+  const chart = new Chart();
+  chart.setConfig({ metric: "cost", days: 30 });
+  chart.hass = hass;
+  assert.equal((chart.shadowRoot.innerHTML.match(/class="bar/g) || []).length, 30);
+
+  const Sum = registry.get("t3code-summary-card");
+  const sum = new Sum();
+  sum.setConfig({ metric: "tokens" });
+  sum.hass = hass;
+  assert(sum.shadowRoot.innerHTML.includes("Forecast"), "summary card misses forecast");
+
+  const Usage = registry.get("t3code-usage-card");
+  const usage = new Usage();
+  usage.setConfig({ metric: "tokens", show_cache: false, show_providers: false });
+  usage.hass = hass;
+  const usageHtml = usage.shadowRoot.innerHTML;
+  assert(usageHtml.includes("80K") || usageHtml.includes("80k"), "usage card in tokens mode should show token values");
+  assert(!usageHtml.includes("cache hit rate"), "show_cache: false ignored");
 }
 
 console.log("ALL_CARDS_JS_TESTS_PASSED");

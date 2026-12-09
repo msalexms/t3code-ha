@@ -519,6 +519,9 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
                 "output_tokens",
                 "cache_read_tokens",
                 "cache_write_tokens",
+                "tokens_by_model",
+                "tokens_by_provider",
+                "cache_hit_ratio",
                 "sessions",
             )
         },
@@ -544,7 +547,10 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
                 "since",
             )
         }
-        | {"statistic_id": cost_statistic_id(c.config_entry.title)},
+        | {
+            "statistic_id": cost_statistic_id(c.config_entry.title),
+            "cost_history": {d: v["cost"] for d, v in c.data.daily_history.items()},
+        },
     ),
     T3SensorDescription(
         key="cost_month_projected",
@@ -579,9 +585,13 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
                 "cache_read_tokens",
                 "cache_write_tokens",
                 "tokens_by_day",
+                "tokens_by_model",
+                "tokens_by_provider",
+                "cache_hit_ratio",
                 "sessions",
             )
-        },
+        }
+        | {"tokens_history": {d: v["tokens"] for d, v in c.data.daily_history.items()}},
     ),
 )
 
@@ -590,6 +600,10 @@ class T3HubSensor(T3CodeEntity, SensorEntity):
     """Environment-wide sensor."""
 
     entity_description: T3SensorDescription
+    # Bulky, chart-only attributes: keep them out of the recorder database.
+    _unrecorded_attributes = frozenset(
+        {"cost_history", "tokens_history", "cost_by_day", "tokens_by_day"}
+    )
 
     def __init__(self, coordinator: T3CodeCoordinator, description: T3SensorDescription) -> None:
         """Initialize."""
