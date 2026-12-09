@@ -28,7 +28,13 @@ con scopes** emitido con `t3 auth session issue`, y el **WebSocket RPC** del ser
 2. Pulsa **Descargar** y **reinicia Home Assistant** (al arrancar se registran automáticamente las 7 tarjetas Lovelace incluidas y los iconos locales de la integración).
 
 ### Manual
-Copia `custom_components/t3code` en la carpeta `config/custom_components/` de Home Assistant y reinicia.
+Copia `custom_components/t3code` en la carpeta `config/custom_components/` de Home Assistant
+(con el add-on *Samba share*, *Studio Code Server* o *Terminal & SSH*) y reinicia. La ruta final
+debe quedar `config/custom_components/t3code/manifest.json`.
+
+**Requisitos:** Home Assistant 2025.2 o posterior (probado en 2026.2). El icono propio de la
+integración (`brand/`) se muestra a partir de Home Assistant 2026.3; en versiones anteriores
+aparece el icono genérico, sin más efecto.
 
 ## Preparar T3 Code
 
@@ -55,6 +61,16 @@ Copia `custom_components/t3code` en la carpeta `config/custom_components/` de Ho
    (`t3 serve --lan`, `T3CODE_LAN=1`, o `t3 up`) y usa la IP del equipo:
    `http://192.168.1.10:3773`. También funciona por Tailscale (`--tailscale-serve`, URL `https://…`).
 
+   Compruébalo desde otra máquina de la red antes de configurar la integración:
+   `curl http://192.168.1.10:3773/api/auth/session` debe devolver un JSON con `"auth"`.
+   Si no responde y T3 Code corre en **Windows**, abre el puerto en el firewall
+   (PowerShell como administrador):
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "T3 Code (Home Assistant)" -Direction Inbound `
+     -Protocol TCP -LocalPort 3773 -Action Allow -Profile Private
+   ```
+
 3. En Home Assistant: *Ajustes → Dispositivos y servicios → Añadir integración → T3 Code*,
    e introduce la URL y el token.
 
@@ -78,7 +94,7 @@ Copia `custom_components/t3code` en la carpeta `config/custom_components/` de Ho
 | Sesiones interrumpidas · completadas · en cola · fijadas · pospuestas · con límite de uso · mensajes de invitados | Desactivados por defecto |
 | Proyectos | Nº de proyectos; atributo `summary` con los proyectos activos (trabajando, bandeja, sesiones, última actividad) |
 | PRs abiertas | Pull requests abiertas enlazadas a tus sesiones, con repo, título, +/− y enlace |
-| Última actividad · Última sesión | Hora y título de la sesión actualizada más recientemente, con su último mensaje |
+| Última actividad · Última sesión | Hora y título de la sesión actualizada más recientemente |
 | Tareas programadas · Próxima ejecución programada | |
 | Proveedores listos | y un sensor de estado por cada proveedor activado (Claude, Codex, OpenCode…) con versión y sesiones |
 | CPU / Memoria usada / Memoria disponible del equipo | |
@@ -99,7 +115,8 @@ Sesiones en ejecución (con desglose), Sesiones, Esperando respuesta, En bandeja
 Según la opción *Dispositivos por sesión*: ninguna, **fijadas** (por defecto), en bandeja + fijadas, o todas.
 
 - Sensor **Estado** (enum con todos los estados de T3 Code) con atributos: proyecto, modelo, rama, worktree, solicitud pendiente, error, PRs, URL…
-- Sensores **Último mensaje** y **Última actualización**
+- Sensor **Última actualización**, y **Último mensaje** desactivado por defecto (T3 Code 0.1.x
+  aún no envía el texto del último mensaje en el stream, así que quedaría en *desconocido*)
 - Binarios **En ejecución** y **Requiere respuesta**
 - Interruptores **Fijado** y **Resuelto**
 - Botones **Detener**, **Archivar**, **Aprobar solicitud**, **Rechazar solicitud** (solo disponibles cuando aplican)
@@ -266,3 +283,32 @@ Home Assistant ──HTTP── GET  /api/auth/session              (valida toke
 
 Si la conexión cae, reconecta con *backoff* y recibe un snapshot nuevo; las transiciones
 ocurridas mientras estaba desconectado se emiten como eventos al reconectar.
+
+## Solución de problemas
+
+| Síntoma | Causa probable |
+|---|---|
+| *No se puede conectar* al añadir la integración | Home Assistant no llega a la URL: prueba el `curl` de arriba desde la máquina de HA, revisa el firewall y que T3 Code escuche en la red (no solo en `127.0.0.1`). |
+| *Autenticación no válida* | Token mal copiado, caducado o revocado. Emite uno nuevo con `t3 auth session issue … --token-only`. |
+| *Falta el scope* | El token no tiene `orchestration:read`. |
+| Los botones o servicios fallan con *command_failed* | El token no tiene `orchestration:operate`. |
+| Sensores de coste vacíos | El token no tiene `diagnostics:read`, o la opción *Sensores de uso* está desactivada. |
+| Entidades *no disponibles* | La conexión WebSocket cayó; mira *Conectado* y pulsa *Reconectar*. Los botones Detener/Aprobar/Rechazar solo están disponibles cuando aplican. |
+
+Para más detalle, activa el log de depuración en `configuration.yaml` y descarga los
+diagnósticos desde *Ajustes → Dispositivos y servicios → T3 Code → ⋮ → Descargar diagnósticos*
+(el token sale redactado):
+
+```yaml
+logger:
+  logs:
+    custom_components.t3code: debug
+```
+
+## Desarrollo
+
+```sh
+pip install -r requirements_test.txt
+pytest -q
+node tests/test_cards.mjs
+```

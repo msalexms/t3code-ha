@@ -712,9 +712,14 @@ class T3ThreadStatusSensor(T3CodeThreadEntity, SensorEntity):
 
 
 class T3ThreadLastMessageSensor(T3CodeThreadEntity, SensorEntity):
-    """Latest visible message in a thread."""
+    """Latest visible message in a thread.
+
+    Disabled by default: T3 Code 0.1.x always sends ``latestVisibleMessage: null``
+    in the shell stream, so the sensor stays unknown until the server fills it.
+    """
 
     _attr_translation_key = "thread_last_message"
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: T3CodeCoordinator, thread_id: str) -> None:
         """Initialize."""

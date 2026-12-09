@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from collections import Counter
+from dataclasses import fields
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -22,7 +23,7 @@ async def async_get_config_entry_diagnostics(
     """Return diagnostics for a config entry."""
     coordinator = entry.runtime_data
     data = coordinator.data
-    stats = asdict(coordinator.stats())
+    stats = coordinator.stats()
     return {
         "entry": async_redact_data(
             {"data": dict(entry.data), "options": dict(entry.options)}, TO_REDACT
@@ -36,7 +37,12 @@ async def async_get_config_entry_diagnostics(
         },
         "session": async_redact_data(data.session, TO_REDACT),
         "environment": data.environment,
-        "stats": {k: dict(v) if hasattr(v, "items") else v for k, v in stats.items()},
+        # Not dataclasses.asdict(): it rebuilds Counter fields from (key, value)
+        # tuples, which turns them into tuple-keyed counters JSON cannot encode.
+        "stats": {
+            f.name: dict(value) if isinstance(value := getattr(stats, f.name), Counter) else value
+            for f in fields(stats)
+        },
         "providers": async_redact_data(data.providers, TO_REDACT),
         "host": data.host,
         "database": data.database,
