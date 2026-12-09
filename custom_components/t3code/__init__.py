@@ -26,6 +26,7 @@ from .entity import async_cleanup_devices
 from .frontend import async_register_frontend
 from .panel import async_register_panel, async_unregister_panel
 from .services import async_setup_services
+from .statistics import async_ensure_statistic_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bool:
     """Set up T3 Code from a config entry."""
     await async_register_frontend(hass)
+    async_ensure_statistic_id(hass, entry)
     verify_ssl = entry.data.get(CONF_VERIFY_SSL, True)
     client = T3CodeClient(
         async_get_clientsession(hass, verify_ssl=verify_ssl),
@@ -75,6 +77,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bo
         await coordinator.async_stop()
         raise
     entry.runtime_data = coordinator
+    # Runs on unload and also if a platform below fails to set up.
+    entry.async_on_unload(coordinator.async_stop)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -102,5 +106,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> b
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         async_unregister_panel(hass, entry.entry_id)
-        await entry.runtime_data.async_stop()
     return unloaded

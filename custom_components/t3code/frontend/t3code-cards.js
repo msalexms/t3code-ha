@@ -142,6 +142,12 @@ const I18N = {
     filterCompleted: "Terminadas",
     inboxEmptyTitle: "Bandeja al día",
     inboxEmptySub: "No hay sesiones pendientes en la bandeja",
+    runningEmptyTitle: "Nada en marcha",
+    runningEmptySub: "No hay sesiones trabajando ahora mismo",
+    failedEmptyTitle: "Sin fallos",
+    failedEmptySub: "Ninguna sesión ha fallado",
+    offlineTitle: "T3 Code sin conexión",
+    offlineSub: "Los datos volverán en cuanto se reconecte",
     noFilteredSessions: "No hay sesiones en esta categoría",
     colSession: "Sesión",
     colProject: "Proyecto",
@@ -247,6 +253,12 @@ const I18N = {
     filterCompleted: "Completed",
     inboxEmptyTitle: "Inbox clear",
     inboxEmptySub: "No pending sessions in your inbox",
+    runningEmptyTitle: "Nothing running",
+    runningEmptySub: "No sessions are working right now",
+    failedEmptyTitle: "No failures",
+    failedEmptySub: "No session has failed",
+    offlineTitle: "T3 Code is offline",
+    offlineSub: "Data will come back as soon as it reconnects",
     noFilteredSessions: "No sessions in this filter",
     colSession: "Session",
     colProject: "Project",
@@ -497,7 +509,22 @@ function canOperate(hass, hub, config) {
   if (scopes.length > 0) {
     return scopes.includes("orchestration:operate");
   }
+  // The token sensor is diagnostic and often disabled: ask the connection sensor.
+  const conn = getStateObj(hass, hub, "connected")?.attributes?.can_operate;
+  if (conn === true || conn === false) return conn;
   return true;
+}
+
+/** A CSS color from the card config, or "" when it could escape its declaration. */
+function safeCssColor(value) {
+  const text = String(value ?? "").trim();
+  return /^[\w#\s(),.%+-]+$/.test(text) && text.length <= 64 ? text : "";
+}
+
+/** A number from the card config clamped to [min, max], or the fallback. */
+function clampNumber(value, min, max, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && value !== "" && value !== null ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
 function toneForStatus(status) {
@@ -856,6 +883,7 @@ class T3BaseCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
     this._lastSig = null;
+    this._hubCache = null;
     if (this._hass) this._maybeRender(true);
   }
 
@@ -881,10 +909,55 @@ class T3BaseCard extends HTMLElement {
       clearTimeout(this._confirmTimer);
       this._confirmTimer = null;
     }
+    // A "Stop?" left armed must not survive a view change without its timeout.
+    this._confirmStopId = null;
   }
 
   _hub() {
-    return resolveHub(this._hass, this._config);
+    // Resolving walks the whole entity registry; only redo it when the
+    // registry or the config changed. Prefix-only configs also read the
+    // states, so they are not cached.
+    const hass = this._hass;
+    const c = this._hubCache;
+    if (
+      c &&
+      !this._config?.prefix &&
+      c.entities === hass?.entities &&
+      c.devices === hass?.devices &&
+      c.config === this._config
+    ) {
+      return c.hub;
+    }
+    const hub = resolveHub(hass, this._config);
+    this._hubCache = { entities: hass?.entities, devices: hass?.devices, config: this._config, hub };
+    return hub;
+  }
+
+  /** The entity whose state says whether this card has live data. */
+  _primaryKey() {
+    return null;
+  }
+
+  _isOffline(hub) {
+    const key = this._primaryKey();
+    if (!key) return false;
+    return getStateObj(this._hass, hub, key)?.state === "unavailable";
+  }
+
+  _renderOffline() {
+    const t = I18N[getLang(this._hass)];
+    this._shellBuilt = false;
+    this._ensureChrome(`
+      <ha-card>
+        <div class="t3-wrap">
+          <div class="t3-empty">
+            <div class="t3-icon-circle tone-neutral"><ha-icon icon="mdi:lan-disconnect"></ha-icon></div>
+            <div class="t3-empty-title">${esc(t.offlineTitle)}</div>
+            <div class="t3-empty-sub">${esc(t.offlineSub)}</div>
+          </div>
+        </div>
+      </ha-card>
+    `);
   }
 
   _canOperate(hub) {
@@ -904,19 +977,53 @@ class T3BaseCard extends HTMLElement {
     const hub = this._hub();
     const bucket = this.needsTicker ? Math.floor(Date.now() / 30000) : 0;
     const busySig = [...this._busy].sort().join(",");
-    const sig = `${getLang(this._hass)}|${this._preview ? "p" : ""}|${bucket}|${this._confirmStopId || ""}|${busySig}|${this._errorMsg}|${this._signature(hub)}`;
+    const offline = this._isOffline(hub);
+    const sig = `${getLang(this._hass)}|${this._preview ? "p" : ""}|${offline ? "off" : ""}|${bucket}|${this._confirmStopId || ""}|${busySig}|${this._errorMsg}|${this._signature(hub)}`;
     if (!force && sig === this._lastSig) return;
     this._lastSig = sig;
+    if (offline) {
+      this._renderOffline();
+      return;
+    }
     this._render(hub);
   }
 
   _ensureChrome(innerHtml) {
     const title = this._config?.title;
+    // A function replacement: "$&" or "$'" in a title must stay literal text.
     const html =
       title && innerHtml.includes("<ha-card>")
-        ? innerHtml.replace("<ha-card>", `<ha-card><div class="t3-card-title">${esc(title)}</div>`)
+        ? innerHtml.replace("<ha-card>", () => `<ha-card><div class="t3-card-title">${esc(title)}</div>`)
         : innerHtml;
-    this.shadowRoot.innerHTML = `<style>${BASE_STYLES}${this._extraStyles()}</style>${html}`;
+    const root = this.shadowRoot;
+    // Remember the focused control so a re-render (the 30 s ticker, a state
+    // change) does not throw keyboard and screen reader users out of the card.
+    const active = root.activeElement;
+    const focusKey = active
+      ? [active.dataset?.action, active.dataset?.threadId, active.dataset?.filter, active.dataset?.entityId]
+          .map((v) => v || "")
+          .join("|")
+      : null;
+    const css = `${BASE_STYLES}${this._extraStyles()}`;
+    if (this._styleText === css && root.firstElementChild?.tagName === "STYLE") {
+      // Keep the parsed stylesheet; replace only the content after it.
+      while (root.lastChild && root.lastChild !== root.firstElementChild) {
+        root.removeChild(root.lastChild);
+      }
+      root.firstElementChild.insertAdjacentHTML("afterend", html);
+    } else {
+      root.innerHTML = `<style>${css}</style>${html}`;
+      this._styleText = css;
+    }
+    if (focusKey && focusKey !== "|||") {
+      const match = [...root.querySelectorAll("[data-action], [data-filter]")].find(
+        (el) =>
+          [el.dataset.action, el.dataset.threadId, el.dataset.filter, el.dataset.entityId]
+            .map((v) => v || "")
+            .join("|") === focusKey
+      );
+      match?.focus?.();
+    }
   }
 
   _fireMoreInfo(entityId) {
@@ -997,7 +1104,11 @@ function entityStateSig(hass, hub, keys) {
     .map((k) => {
       const s = getStateObj(hass, hub, k);
       if (!s) return `${k}:missing`;
-      return `${k}:${s.state}:${s.last_updated || ""}:${JSON.stringify(s.attributes || {})}`;
+      // last_updated changes whenever the state or an attribute does, so the
+      // (large) attributes need not be serialized on every hass update.
+      return s.last_updated
+        ? `${k}:${s.state}:${s.last_updated}`
+        : `${k}:${s.state}:${JSON.stringify(s.attributes || {})}`;
     })
     .join("|");
 }
@@ -1014,11 +1125,16 @@ class T3AttentionCard extends T3BaseCard {
     return 2;
   }
 
+  _primaryKey() {
+    return "pending_requests";
+  }
+
   _signature(hub) {
     return entityStateSig(this._hass, hub, [
       "pending_requests",
       "inbox_sessions",
       "token_expires",
+      "connected",
     ]);
   }
 
@@ -1255,6 +1371,10 @@ class T3StatusCard extends T3BaseCard {
     return 4;
   }
 
+  _primaryKey() {
+    return "running_sessions";
+  }
+
   _signature(hub) {
     return entityStateSig(this._hass, hub, [
       "running_sessions",
@@ -1264,6 +1384,7 @@ class T3StatusCard extends T3BaseCard {
       "last_activity",
       "latest_thread",
       "token_expires",
+      "connected",
     ]);
   }
 
@@ -1897,7 +2018,7 @@ class T3UsageCard extends T3BaseCard {
                       </div>
                       <div class="usg-model-vals t3-num">
                         <strong>${esc(fmtVal(val))}</strong>
-                        <span class="usg-pct-pill">${Math.round(pct)} %</span>
+                        <span class="usg-pct-pill">${esc(pct > 0 && pct < 0.1 ? `<${fmtPct(0.001, lang)}` : fmtPct(pct / 100, lang, pct > 0 && pct < 1 ? 1 : 0))}</span>
                       </div>
                     </div>
                     <div class="usg-bar-track">
@@ -1975,7 +2096,7 @@ class T3UsageCard extends T3BaseCard {
               totalTok !== null
                 ? `<div class="usg-tokens-foot t3-num">
                     <span>${esc(fmtCompact(totalTok, lang))} ${esc(t.tokensLabel)}</span>
-                    ${tokAttrs.sessions ? `<span>${esc(tokAttrs.sessions)} ${esc(t.sessions)}</span>` : ""}
+                    ${tokAttrs.sessions ? `<span>${esc(Number(tokAttrs.sessions) === 1 ? t.sessionOne : `${tokAttrs.sessions} ${t.sessions}`)}</span>` : ""}
                   </div>`
                 : ""
             }
@@ -2020,8 +2141,12 @@ class T3SessionsCard extends T3BaseCard {
     return "inbox_sessions";
   }
 
+  _primaryKey() {
+    return this._sourceKey();
+  }
+
   _signature(hub) {
-    return `${this._filter}|${entityStateSig(this._hass, hub, [this._sourceKey(), "token_expires"])}`;
+    return `${this._filter}|${entityStateSig(this._hass, hub, [this._sourceKey(), "token_expires", "connected"])}`;
   }
 
   _extraStyles() {
@@ -2270,13 +2395,20 @@ class T3SessionsCard extends T3BaseCard {
     const operate = this._canOperate(hub);
 
     if (threads.length === 0) {
+      const source = this._sourceKey();
+      const empty =
+        source === "running_sessions"
+          ? { icon: "mdi:sleep", title: t.runningEmptyTitle, sub: t.runningEmptySub }
+          : source === "failed_sessions"
+            ? { icon: "mdi:check-circle-outline", title: t.failedEmptyTitle, sub: t.failedEmptySub }
+            : { icon: "mdi:inbox-outline", title: t.inboxEmptyTitle, sub: t.inboxEmptySub };
       this._ensureChrome(`
         <ha-card>
           <div class="t3-wrap">
             <div class="t3-empty">
-              <div class="t3-icon-circle tone-teal"><ha-icon icon="mdi:inbox-outline"></ha-icon></div>
-              <div class="t3-empty-title">${esc(t.inboxEmptyTitle)}</div>
-              <div class="t3-empty-sub">${esc(t.inboxEmptySub)}</div>
+              <div class="t3-icon-circle tone-teal"><ha-icon icon="${empty.icon}"></ha-icon></div>
+              <div class="t3-empty-title">${esc(empty.title)}</div>
+              <div class="t3-empty-sub">${esc(empty.sub)}</div>
             </div>
           </div>
         </ha-card>
@@ -2366,7 +2498,8 @@ class T3SessionsCard extends T3BaseCard {
                     : ""
                 }
                 ${
-                  operate && !isActive && this._sourceKey() === "inbox_sessions" && th.thread_id
+                  operate && !isActive && th.thread_id && !th.settled &&
+                  (this._sourceKey() === "inbox_sessions" || th.status === "failed" || th.status === "rolled_back")
                     ? `<button class="t3-btn t3-btn-icon" data-action="settle" data-thread-id="${esc(th.thread_id)}" title="${esc(t.settle)}" ${settling ? "disabled" : ""}>
                         <ha-icon icon="mdi:check-all"></ha-icon>
                       </button>`
@@ -2442,6 +2575,10 @@ class T3PrsCard extends T3BaseCard {
 
   getCardSize() {
     return 3;
+  }
+
+  _primaryKey() {
+    return "open_pull_requests";
   }
 
   _signature(hub) {
@@ -2630,6 +2767,16 @@ class T3ProjectsCard extends T3BaseCard {
 
   getCardSize() {
     return 5;
+  }
+
+  _primaryKey() {
+    return "projects";
+  }
+
+  setConfig(config) {
+    // The title is part of the shell: rebuild it when the config changes.
+    this._shellBuilt = false;
+    super.setConfig(config);
   }
 
   _signature(hub) {
@@ -3417,13 +3564,14 @@ function dailySeries(byDay, days) {
 }
 
 function barChartHtml(series, { fmt, lang, showAverage = true, title = "" }) {
+  if (!series.length) return "";
   const max = Math.max(...series.map(([, v]) => v), 0);
   const n = series.length;
   const w = 10;
   const h = 100;
   const todayKey = isoDay(new Date());
-  const nonZero = series.filter(([, v]) => v > 0);
-  const avg = nonZero.length ? nonZero.reduce((a, [, v]) => a + v, 0) / nonZero.length : 0;
+  // Average over every day shown (idle days count), like the daily average sensor.
+  const avg = series.reduce((a, [, v]) => a + v, 0) / n;
   const bars = series
     .map(([day, v], i) => {
       const bh = max > 0 ? Math.max(v > 0 ? 1.5 : 0, (v / max) * h) : 0;
@@ -3565,7 +3713,7 @@ class T3TokensCard extends T3BaseCard {
     if (cfg.show_chart !== false) {
       const month = getStateObj(this._hass, hub, "tokens_month")?.attributes || {};
       const byDay = month.tokens_history || month.tokens_by_day;
-      const days = Math.max(7, Math.min(60, Number(cfg.days || 30)));
+      const days = clampNumber(cfg.days, 7, 60, 30);
       if (byDay && Object.keys(byDay).length) {
         chart = `<div class="use-section" style="--use-bar: var(--t3-purple)">${barChartHtml(dailySeries(byDay, days), {
           fmt,
@@ -3698,10 +3846,11 @@ class T3DailyChartCard extends T3BaseCard {
       this._ensureChrome(emptyCardHtml("mdi:chart-bar", ut.noData));
       return;
     }
-    const days = Math.max(7, Math.min(60, Number(cfg.days || 30)));
+    const days = clampNumber(cfg.days, 7, 60, 30);
     const fmt = (v) => (byTokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
-    const height = Math.max(80, Math.min(400, Number(cfg.height || 140)));
-    const color = cfg.color ? `--use-bar:${esc(cfg.color)};` : byTokens ? "--use-bar: var(--t3-purple);" : "";
+    const height = clampNumber(cfg.height, 80, 400, 140);
+    const userColor = safeCssColor(cfg.color);
+    const color = userColor ? `--use-bar:${esc(userColor)};` : byTokens ? "--use-bar: var(--t3-purple);" : "";
     this._ensureChrome(`
       <ha-card><div class="t3-wrap" style="--use-chart-h:${height}px;${color}">
         ${barChartHtml(dailySeries(byDay, days), {
@@ -4153,7 +4302,7 @@ function buildT3Dashboard(config, hass) {
         cards: compact([
           heading(T.openPrs, "mdi:source-pull"),
           custom("prs"),
-          heading(T.last48, "mdi:chart-timeline-variant"),
+          historyEntities.length && heading(T.last48, "mdi:chart-timeline-variant"),
           historyEntities.length && { type: "history-graph", hours_to_show: 48, entities: historyEntities },
         ]),
       },
@@ -4171,8 +4320,14 @@ function buildT3Dashboard(config, hass) {
     ],
   };
 
+  // A tile's default tap opens more-info; these should press the button.
   const button = (key, name, color) =>
-    tile(key, name, color, { hide_state: true, ...half });
+    tile(key, name, color, {
+      hide_state: true,
+      ...half,
+      tap_action: { action: "perform-action", perform_action: "button.press", target: { entity_id: id(key) } },
+      icon_tap_action: { action: "perform-action", perform_action: "button.press", target: { entity_id: id(key) } },
+    });
 
   const systemView = {
     title: T.system, path: "system", icon: "mdi:cog-outline", type: "sections", max_columns: 3,

@@ -10,7 +10,14 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.t3code.statistics import async_import_daily_cost, cost_statistic_id
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.t3code.const import DOMAIN
+from custom_components.t3code.statistics import (
+    async_ensure_statistic_id,
+    async_import_daily_cost,
+    cost_statistic_id,
+)
 
 TITLE = "T3 Code Mi-PC"
 SID = "t3code:t3_code_mi_pc_daily_cost"
@@ -48,12 +55,31 @@ async def _rows(hass):
     ]
 
 
+def _entry(hass, title=TITLE):
+    entry = MockConfigEntry(domain=DOMAIN, title=title, data={"url": "http://x", "token": "t"})
+    entry.add_to_hass(hass)
+    async_ensure_statistic_id(hass, entry)
+    return entry
+
+
+async def test_statistic_id_is_frozen_and_unique(hass):
+    entry = _entry(hass)
+    assert cost_statistic_id(entry) == SID
+    # Renaming the entry keeps the id (and with it the history and dashboards).
+    hass.config_entries.async_update_entry(entry, title="Renamed")
+    assert cost_statistic_id(entry) == SID
+    # A second server with the same name gets its own id.
+    other = _entry(hass)
+    assert cost_statistic_id(other) != SID
+    assert cost_statistic_id(other).endswith("_daily_cost")
+
+
 async def test_daily_cost_and_month_continuity(hass):
-    assert cost_statistic_id(TITLE) == SID
+    entry = _entry(hass)
     await hass.config.async_set_time_zone("Europe/Madrid")
     await async_import_daily_cost(
         hass,
-        TITLE,
+        entry,
         {
             "sinceDay": "2026-11-29",
             "untilDay": "2026-12-02",
@@ -74,7 +100,7 @@ async def test_daily_cost_and_month_continuity(hass):
     ]
     await async_import_daily_cost(
         hass,
-        TITLE,
+        entry,
         {
             "sinceDay": "2026-12-01",
             "untilDay": "2026-12-02",
@@ -88,3 +114,22 @@ async def test_daily_cost_and_month_continuity(hass):
         ("2026-12-01", 2.0, 18.0),
         ("2026-12-02", 7.0, 25.0),
     ]
+
+
+async def test_running_total_survives_a_long_gap(hass):
+    """More than 62 days without rows must not restart the total at 0."""
+    entry = _entry(hass)
+    await hass.config.async_set_time_zone("Europe/Madrid")
+    await async_import_daily_cost(
+        hass,
+        entry,
+        {"sinceDay": "2026-01-10", "untilDay": "2026-01-10", "buckets": [b("2026-01-10", 4)]},
+    )
+    await async_wait_recording_done(hass)
+    await async_import_daily_cost(
+        hass,
+        entry,
+        {"sinceDay": "2026-11-29", "untilDay": "2026-11-29", "buckets": [b("2026-11-29", 1)]},
+    )
+    await async_wait_recording_done(hass)
+    assert (await _rows(hass))[-1] == ("2026-11-29", 1.0, 5.0)

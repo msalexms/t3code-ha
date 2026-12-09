@@ -125,6 +125,13 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def _used_by_other_entry(self, entry: ConfigEntry, server_id: str | None) -> bool:
+        """Whether another entry already has this server's id as unique id."""
+        if not server_id:
+            return False
+        other = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, server_id)
+        return other is not None and other.entry_id != entry.entry_id
+
     async def _try(
         self, user_input: dict[str, Any], errors: dict[str, str]
     ) -> dict[str, Any] | None:
@@ -161,7 +168,11 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
                 env = info["environment"]
                 await self.async_set_unique_id(env.get("environmentId") or user_input[CONF_URL])
                 self._abort_if_unique_id_configured(
-                    updates={CONF_URL: user_input[CONF_URL], CONF_TOKEN: user_input[CONF_TOKEN]}
+                    updates={
+                        CONF_URL: user_input[CONF_URL],
+                        CONF_TOKEN: user_input[CONF_TOKEN],
+                        CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, True),
+                    }
                 )
                 title = f"T3 Code {env.get('label') or ''}".strip()
                 if SCOPE_OPERATE not in info["scopes"]:
@@ -200,6 +211,8 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
             if info is not None:
                 if not _is_same_server(entry, info):
                     return self.async_abort(reason="wrong_server")
+                if self._used_by_other_entry(entry, _server_id(info)):
+                    return self.async_abort(reason="server_in_use")
                 return self.async_update_reload_and_abort(
                     entry, data=data, unique_id=_server_id(info) or entry.unique_id
                 )
@@ -237,6 +250,8 @@ class T3CodeConfigFlow(ConfigFlow, domain=DOMAIN):
             if info is not None:
                 if not _is_same_server(entry, info):
                     return self.async_abort(reason="wrong_server")
+                if self._used_by_other_entry(entry, _server_id(info)):
+                    return self.async_abort(reason="server_in_use")
                 return self.async_update_reload_and_abort(
                     entry, data=data, unique_id=_server_id(info) or entry.unique_id
                 )

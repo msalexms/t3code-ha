@@ -8,7 +8,12 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+try:
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+except ImportError:  # Home Assistant < 2025.3
+    from homeassistant.helpers.entity_platform import (
+        AddEntitiesCallback as AddConfigEntryEntitiesCallback,
+    )
 
 from .api import T3CodeError
 from .const import ACTIVE_STATUSES, APPROVAL_KINDS, DOMAIN
@@ -70,8 +75,8 @@ class T3ReconnectButton(T3CodeEntity, ButtonEntity):
         return True
 
     async def async_press(self) -> None:
-        """Drop the socket; the connection loop reconnects."""
-        await self.coordinator.client.async_disconnect()
+        """Reconnect now, skipping any backoff (also after a rejected token)."""
+        await self.coordinator.async_reconnect()
 
 
 class T3ThreadStopButton(T3CodeThreadEntity, ButtonEntity):

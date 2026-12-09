@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
@@ -15,7 +17,12 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+try:
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+except ImportError:  # Home Assistant < 2025.3
+    from homeassistant.helpers.entity_platform import (
+        AddEntitiesCallback as AddConfigEntryEntitiesCallback,
+    )
 
 from .const import (
     ACTIVE_STATUSES,
@@ -25,7 +32,6 @@ from .const import (
     SCHEDULED_TASK_RUN_STATUSES,
     THREAD_STATUSES,
 )
-from .statistics import cost_statistic_id
 from .coordinator import T3CodeCoordinator, is_settled, is_subagent, needs_input, parse_time
 from .entity import (
     T3CodeEntity,
@@ -37,6 +43,27 @@ from .entity import (
     tracked_project_ids,
     tracked_thread_ids,
 )
+from .statistics import cost_statistic_id
+
+_LOGGER = logging.getLogger(__name__)
+_UNKNOWN_LOGGED: set[tuple[str, str]] = set()
+
+
+def _enum_state(entity: SensorEntity, value: Any, options: list[str]) -> str | None:
+    """Return ``value`` if it is a known option; log unknown values once."""
+    if value is None or value in options:
+        return value
+    key = (type(entity).__name__, str(value))
+    if key not in _UNKNOWN_LOGGED:
+        _UNKNOWN_LOGGED.add(key)
+        _LOGGER.warning(
+            "%s reported an unknown status %r; showing it as unknown. "
+            "A newer T3 Code server may need an integration update",
+            entity.entity_id,
+            value,
+        )
+    return None
+
 
 if TYPE_CHECKING:
     from . import T3CodeConfigEntry
@@ -79,29 +106,33 @@ def _thread_summary(coordinator: T3CodeCoordinator, thread: dict[str, Any]) -> d
         "updated_at": thread.get("updatedAt"),
         "goal": (goal.get("objective") or "")[:300] or None if goal.get("status") == "active" else None,
         "open_prs": len(_open_prs(thread)),
+        "settled": is_settled(thread),
         "url": coordinator.thread_url(thread["id"]),
     }
 
 
 def _project_summary(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
     """Projects that have sessions, most recently active first."""
+    return coordinator.memo("project_summary", lambda: _compute_project_summary(coordinator))
+
+
+def _compute_project_summary(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
     last: dict[str, str] = {}
+    failed: Counter[str] = Counter()
     for thread in coordinator.data.threads.values():
         pid = thread.get("projectId")
-        if pid and (thread.get("updatedAt") or "") > last.get(pid, ""):
+        if not pid:
+            continue
+        if (thread.get("updatedAt") or "") > last.get(pid, ""):
             last[pid] = thread["updatedAt"]
+        if thread.get("status") in ("failed", "rolled_back") and not is_settled(thread):
+            failed[pid] += 1
     rows = []
     for pid, project in coordinator.data.projects.items():
         if project.get("archivedAt") or pid not in last:
             continue
         stats = coordinator.stats(pid)
-        failed_open = sum(
-            1
-            for t in coordinator.data.threads.values()
-            if t.get("projectId") == pid
-            and t.get("status") in ("failed", "rolled_back")
-            and not is_settled(t)
-        )
+        failed_open = failed[pid]
         rows.append(
             {
                 "project": project.get("title"),
@@ -118,6 +149,10 @@ def _project_summary(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
 
 
 def _pull_requests(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
+    return coordinator.memo("pull_requests", lambda: _compute_pull_requests(coordinator))
+
+
+def _compute_pull_requests(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
     seen: dict[str, dict[str, Any]] = {}
     for thread in coordinator.data.threads.values():
         for pr in _open_prs(thread):
@@ -160,10 +195,36 @@ def _activity(coordinator: T3CodeCoordinator) -> str:
 
 
 def _latest_thread(coordinator: T3CodeCoordinator) -> dict[str, Any] | None:
-    threads = [t for t in coordinator.data.threads.values() if not is_subagent(t)]
-    if not threads:
-        return None
-    return max(threads, key=lambda t: t.get("updatedAt") or "")
+    def _compute() -> dict[str, Any] | None:
+        threads = [t for t in coordinator.data.threads.values() if not is_subagent(t)]
+        if not threads:
+            return None
+        return max(threads, key=lambda t: t.get("updatedAt") or "")
+
+    return coordinator.memo("latest_thread", _compute)
+
+
+def _pending_requests(coordinator: T3CodeCoordinator) -> list[dict[str, Any]]:
+    """Threads with a pending request, counted like ``pending_requests``."""
+    threads = [
+        t
+        for t in coordinator.data.threads.values()
+        if t.get("pendingRuntimeRequest")
+        and (coordinator.include_subagents or not is_subagent(t))
+    ]
+    threads.sort(
+        key=lambda t: t["pendingRuntimeRequest"].get("createdAt") or "", reverse=True
+    )
+    return [
+        {
+            **_thread_summary(coordinator, t),
+            "request_id": t["pendingRuntimeRequest"].get("id"),
+            "kind": t["pendingRuntimeRequest"].get("kind"),
+            "blocking": t["pendingRuntimeRequest"].get("blocking", True),
+            "created_at": t["pendingRuntimeRequest"].get("createdAt"),
+        }
+        for t in threads[:MAX_LIST]
+    ]
 
 
 def _next_task_run(coordinator: T3CodeCoordinator) -> datetime | None:
@@ -282,19 +343,7 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
         translation_key="pending_requests",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c: c.stats().pending_requests,
-        attrs_fn=lambda c: {
-            "requests": [
-                {
-                    **_thread_summary(c, t),
-                    "request_id": t["pendingRuntimeRequest"].get("id"),
-                    "kind": t["pendingRuntimeRequest"].get("kind"),
-                    "blocking": t["pendingRuntimeRequest"].get("blocking", True),
-                    "created_at": t["pendingRuntimeRequest"].get("createdAt"),
-                }
-                for t in c.data.threads.values()
-                if t.get("pendingRuntimeRequest")
-            ][:MAX_LIST],
-        },
+        attrs_fn=lambda c: {"requests": _pending_requests(c)},
     ),
     T3SensorDescription(
         key="pending_approvals",
@@ -549,7 +598,7 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
             )
         }
         | {
-            "statistic_id": cost_statistic_id(c.config_entry.title),
+            "statistic_id": cost_statistic_id(c.config_entry),
             "cost_history": {d: v["cost"] for d, v in c.data.daily_history.items()},
         },
     ),
@@ -701,7 +750,7 @@ class T3ThreadStatusSensor(T3CodeThreadEntity, SensorEntity):
     def native_value(self) -> str | None:
         """Status."""
         status = (self.thread or {}).get("status")
-        return status if status in THREAD_STATUSES else None
+        return _enum_state(self, status, THREAD_STATUSES)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -724,7 +773,7 @@ class T3ThreadStatusSensor(T3CodeThreadEntity, SensorEntity):
             "pending_request": request,
             "background_tasks": len(thread.get("pendingBackgroundTasks") or []),
             "pinned": bool(thread.get("pinnedAt")),
-            "settled": thread.get("settledAt") is not None,
+            "settled": is_settled(thread),
             "snoozed_until": thread.get("snoozedUntil"),
             "last_error": thread.get("lastError"),
             "error_class": thread.get("lastErrorClass"),
@@ -807,7 +856,7 @@ class T3ProviderSensor(T3CodeEntity, SensorEntity):
     def native_value(self) -> str | None:
         """Status."""
         status = (self.coordinator.data.providers.get(self.provider_id) or {}).get("status")
-        return status if status in PROVIDER_STATUSES else None
+        return _enum_state(self, status, PROVIDER_STATUSES)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -845,7 +894,7 @@ class T3TaskSensor(T3CodeEntity, SensorEntity):
         """Status."""
         task = self.coordinator.data.scheduled_tasks.get(self.task_id) or {}
         status = task.get("lastRunStatus")
-        return status if status in SCHEDULED_TASK_RUN_STATUSES else None
+        return _enum_state(self, status, SCHEDULED_TASK_RUN_STATUSES)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

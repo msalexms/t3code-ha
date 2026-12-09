@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import T3CodeError, new_id
 from .const import APPROVAL_DECISIONS, DOMAIN
-from .coordinator import is_settled
+from .coordinator import is_settled, is_subagent
 
 if TYPE_CHECKING:
     from .coordinator import T3CodeCoordinator
@@ -47,8 +47,10 @@ ATTR_DURATION = "duration"
 ATTR_TASK_ID = "task_id"
 ATTR_ENABLED = "enabled"
 ATTR_FORCE = "force"
+ATTR_INCLUDE_ARCHIVED = "include_archived"
 
 RUNTIME_MODES = ["approval-required", "auto-accept-edits", "auto", "full-access"]
+DEFAULT_RUNTIME_MODE = "approval-required"
 SEND_MODES = ["queue", "steer", "interrupt"]
 
 SERVICE_SEND_MESSAGE = "send_message"
@@ -104,6 +106,12 @@ def _coordinator(hass: HomeAssistant, call: ServiceCall) -> T3CodeCoordinator:
         for coordinator in coordinators:
             if task_id in coordinator.data.scheduled_tasks:
                 return coordinator
+    if project := call.data.get(ATTR_PROJECT):
+        # The server that has this project (several may share a repository
+        # name; the first one wins, pass config_entry_id to choose).
+        for coordinator in coordinators:
+            if _find_project(coordinator, project) is not None:
+                return coordinator
     return coordinators[0]
 
 
@@ -129,7 +137,7 @@ async def _run(coro: Any) -> Any:
         ) from err
 
 
-def _resolve_project(coordinator: T3CodeCoordinator, value: str) -> dict[str, Any]:
+def _find_project(coordinator: T3CodeCoordinator, value: str) -> dict[str, Any] | None:
     projects = coordinator.data.projects
     if value in projects:
         return projects[value]
@@ -141,6 +149,12 @@ def _resolve_project(coordinator: T3CodeCoordinator, value: str) -> dict[str, An
         root = (project.get("workspaceRoot") or "").replace("\\", "/").rstrip("/").lower()
         if root == lowered.replace("\\", "/").rstrip("/") or root.endswith("/" + lowered):
             return project
+    return None
+
+
+def _resolve_project(coordinator: T3CodeCoordinator, value: str) -> dict[str, Any]:
+    if (project := _find_project(coordinator, value)) is not None:
+        return project
     raise ServiceValidationError(
         translation_domain=DOMAIN,
         translation_key="unknown_project",
@@ -154,7 +168,7 @@ def _latest_thread(
     threads = [
         t
         for t in coordinator.data.threads.values()
-        if project_id is None or t.get("projectId") == project_id
+        if (project_id is None or t.get("projectId") == project_id) and not is_subagent(t)
     ]
     if not threads:
         return None
@@ -206,6 +220,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
         }
 
     async def start_thread(call: ServiceCall) -> ServiceResponse:
+        if call.data.get(ATTR_PROVIDER) and not call.data.get(ATTR_MODEL):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="model_for_provider"
+            )
+        if call.data.get(ATTR_BRANCH) and not call.data.get(ATTR_WORKTREE_BASE):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="branch_needs_worktree"
+            )
         coordinator = _coordinator(hass, call)
         project = _resolve_project(coordinator, call.data[ATTR_PROJECT])
         reference = _latest_thread(coordinator, project["id"]) or _latest_thread(
@@ -230,8 +252,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="model_required"
             )
-        runtime_mode = call.data.get(ATTR_RUNTIME_MODE) or (reference or {}).get(
-            "runtimeMode", "full-access"
+        # Same permissions as the user's latest session; never more than asked
+        # for when there is nothing to copy.
+        runtime_mode = (
+            call.data.get(ATTR_RUNTIME_MODE)
+            or (reference or {}).get("runtimeMode")
+            or DEFAULT_RUNTIME_MODE
         )
         workspace: dict[str, Any] = {"type": "root"}
         if base := call.data.get(ATTR_WORKTREE_BASE):
@@ -294,6 +320,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 translation_key="no_pending_request",
                 translation_placeholders={"thread_id": thread_id},
             )
+        if not call.data.get(ATTR_DECISION) and not call.data.get(ATTR_ANSWERS):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="no_response"
+            )
         command: dict[str, Any] = {
             "type": "runtime-request.respond",
             "threadId": thread_id,
@@ -346,8 +376,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def mark_unread(call: ServiceCall) -> None:
         await thread_command(call, {"type": "thread.mark-unread"})
 
-    async def run_task(call: ServiceCall) -> None:
+    def _task(call: ServiceCall) -> T3CodeCoordinator:
         coordinator = _coordinator(hass, call)
+        task_id = call.data[ATTR_TASK_ID]
+        if task_id not in coordinator.data.scheduled_tasks:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_task",
+                translation_placeholders={"task_id": task_id},
+            )
+        return coordinator
+
+    async def run_task(call: ServiceCall) -> None:
+        coordinator = _task(call)
         await _run(
             coordinator.client.async_call(
                 "scheduledTasks.runNow", {"id": call.data[ATTR_TASK_ID]}
@@ -355,7 +396,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
 
     async def enable_task(call: ServiceCall) -> None:
-        coordinator = _coordinator(hass, call)
+        coordinator = _task(call)
         await _run(
             coordinator.client.async_call(
                 "scheduledTasks.setEnabled",
@@ -370,8 +411,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
             _resolve_project(coordinator, project_filter)["id"] if project_filter else None
         )
         status_filter = call.data.get("status")
+        sources = [(t, False) for t in coordinator.data.threads.values()]
+        if call.data.get(ATTR_INCLUDE_ARCHIVED):
+            sources += [(t, True) for t in coordinator.data.archived.values()]
         threads = []
-        for thread in coordinator.data.threads.values():
+        for thread, archived in sources:
             if project_id and thread.get("projectId") != project_id:
                 continue
             if status_filter and thread.get("status") not in status_filter:
@@ -390,6 +434,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     "branch": thread.get("branch"),
                     "pinned": bool(thread.get("pinnedAt")),
                     "settled": is_settled(thread),
+                    "archived": archived,
                     "pending_request": request,
                     "last_message": (latest.get("text") or "")[:300] or None,
                     "updated_at": thread.get("updatedAt"),
@@ -514,6 +559,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 **BASE,
                 vol.Optional(ATTR_PROJECT): cv.string,
                 vol.Optional("status"): vol.All(cv.ensure_list, [cv.string]),
+                vol.Optional(ATTR_INCLUDE_ARCHIVED, default=False): cv.boolean,
             }
         ),
         supports_response=SupportsResponse.ONLY,

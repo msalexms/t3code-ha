@@ -168,3 +168,7 @@ get_threads:
             - failed
             - cancelled
             - rolled_back
+    include_archived:
+      default: false
+      selector:
+        boolean:

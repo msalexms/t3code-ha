@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from calendar import monthrange
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
@@ -21,7 +22,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import T3CodeAuthError, T3CodeClient, T3CodeError
+from .api import T3CodeAuthError, T3CodeClient, T3CodeError, scrub
 from .statistics import async_import_daily_cost
 from .const import (
     ACTIVE_STATUSES,
@@ -72,7 +73,11 @@ def parse_time(value: Any) -> datetime | None:
     """Parse an ISO timestamp from the server."""
     if not value or not isinstance(value, str):
         return None
-    return dt_util.parse_datetime(value)
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        return None
+    # The server sends UTC with "Z"; never hand a naive datetime to a comparison.
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=dt_util.UTC)
 
 
 def is_subagent(thread: dict[str, Any]) -> bool:
@@ -328,7 +333,15 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         self._cost_history_imported = False
         self._has_snapshot = False
         self._first_sync = asyncio.Event()
+        # Set to cut a reconnect backoff short (the Reconnect button).
+        self._wake = asyncio.Event()
         self._stats_cache: dict[str | None, ThreadStats] = {}
+        # Values derived from the thread list, recomputed once per push.
+        self._memo: dict[str, Any] = {}
+        self._last_cost_import: Any = None
+        self._usage_tz: Any = None
+        # Last state seen by async_cleanup_devices (skips unchanged runs).
+        self.cleanup_signature: Any = None
 
     # ----------------------------------------------------------- options
 
@@ -355,17 +368,36 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         """Thread counters, optionally for one project (cached per update)."""
         if (cached := self._stats_cache.get(project_id)) is not None:
             return cached
-        threads = self.data.threads.values()
-        if project_id is not None:
-            threads = [t for t in threads if t.get("projectId") == project_id]
-        stats = compute_stats(list(threads), include_subagents=self.include_subagents)
-        self._stats_cache[project_id] = stats
-        return stats
+        if project_id is None:
+            stats = compute_stats(
+                list(self.data.threads.values()), include_subagents=self.include_subagents
+            )
+            self._stats_cache[None] = stats
+            return stats
+        # Bucket every thread by project once, then count all projects together.
+        by_project: dict[str, list[dict[str, Any]]] = {pid: [] for pid in self.data.projects}
+        by_project.setdefault(project_id, [])
+        for thread in self.data.threads.values():
+            if (pid := thread.get("projectId")) is not None:
+                by_project.setdefault(pid, []).append(thread)
+        for pid, threads in by_project.items():
+            if pid not in self._stats_cache:
+                self._stats_cache[pid] = compute_stats(
+                    threads, include_subagents=self.include_subagents
+                )
+        return self._stats_cache[project_id]
+
+    def memo(self, key: str, compute: Callable[[], Any]) -> Any:
+        """Cache a value derived from the current data until the next update."""
+        if key not in self._memo:
+            self._memo[key] = compute()
+        return self._memo[key]
 
     @callback
     def async_update_listeners(self) -> None:
         """Drop cached counters before entities read them."""
         self._stats_cache.clear()
+        self._memo.clear()
         super().async_update_listeners()
 
     def project_name(self, project_id: str | None) -> str | None:
@@ -378,9 +410,7 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
     async def async_start(self) -> None:
         """Connect and wait (briefly) for the first snapshot."""
         await self.client.async_get_auth_session()
-        self._conn_task = self.config_entry.async_create_background_task(
-            self.hass, self._connection_loop(), name=f"{DOMAIN} connection"
-        )
+        self._start_connection_loop()
         try:
             async with asyncio.timeout(60):
                 await self._first_sync.wait()
@@ -388,8 +418,9 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             _LOGGER.warning("T3 Code did not send its first snapshot within 60s")
 
     async def async_stop(self) -> None:
-        """Close the connection."""
+        """Close the connection and cancel any scheduled refresh."""
         self._stopping = True
+        await self.async_shutdown()
         if self._push_handle:
             self._push_handle.cancel()
         if self._conn_task:
@@ -401,9 +432,42 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             self._conn_task = None
         await self.client.async_disconnect()
 
+    def _start_connection_loop(self) -> None:
+        self._conn_task = self.config_entry.async_create_background_task(
+            self.hass, self._connection_loop(), name=f"{DOMAIN} connection"
+        )
+
+    async def async_reconnect(self) -> None:
+        """Reconnect now: drop the socket, skip any backoff, restart a stopped loop."""
+        if self._stopping:
+            return
+        self._wake.set()
+        if self._conn_task is None or self._conn_task.done():
+            # The loop ends after the server rejected the token; try again.
+            self._start_connection_loop()
+            return
+        await self.client.async_disconnect()
+
+    async def _sleep(self, seconds: float) -> None:
+        """Wait before reconnecting, unless a reconnect is requested."""
+        try:
+            async with asyncio.timeout(seconds):
+                await self._wake.wait()
+        except TimeoutError:
+            pass
+
+    def _on_stream_end(self, reason: str) -> None:
+        """The server ended a subscription but kept the socket: resubscribe."""
+        if self._stopping or not self.client.connected:
+            return
+        _LOGGER.warning("T3 Code ended a subscription (%s); reconnecting", reason)
+        self.client.disconnect_reason = reason
+        self.hass.async_create_task(self.client.async_disconnect())
+
     async def _connection_loop(self) -> None:
         delay = RECONNECT_MIN
         while not self._stopping:
+            self._wake.clear()
             connected_at: datetime | None = None
             try:
                 await self.client.async_connect()
@@ -413,7 +477,7 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
                 self.data.disconnect_reason = None
                 self._schedule_push(immediate=True)
                 await self.client.async_wait_closed()
-                self.data.disconnect_reason = self.client.disconnect_reason
+                self.data.disconnect_reason = scrub(self.client.disconnect_reason)
             except asyncio.CancelledError:
                 raise
             except T3CodeAuthError as err:
@@ -424,17 +488,17 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
                         "T3 Code refused the socket (%s) but the token is valid; retrying",
                         err,
                     )
-                    self.data.disconnect_reason = str(err)
+                    self.data.disconnect_reason = scrub(str(err))
                 else:
                     _LOGGER.error("T3 Code rejected the token: %s", err)
                     self.data.connected = False
-                    self.data.disconnect_reason = str(err)
+                    self.data.disconnect_reason = scrub(str(err))
                     self._schedule_push(immediate=True)
                     self._first_sync.set()
                     self.config_entry.async_start_reauth(self.hass)
                     return
             except T3CodeError as err:
-                self.data.disconnect_reason = str(err)
+                self.data.disconnect_reason = scrub(str(err))
                 _LOGGER.debug("T3 Code connection failed: %s", err)
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Unexpected error in the T3 Code connection")
@@ -454,12 +518,16 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             self.data.synced = False
             self._schedule_push(immediate=True)
             self._first_sync.set()
+            if self._wake.is_set():
+                # Reconnect requested by the user: no backoff.
+                delay = RECONNECT_MIN
+                continue
             if stable:
                 # A drop after a good session: retry right away once.
                 delay = RECONNECT_MIN
-                await asyncio.sleep(1)
+                await self._sleep(1)
                 continue
-            await asyncio.sleep(delay)
+            await self._sleep(delay)
             delay = min(delay * 2, RECONNECT_MAX)
 
     async def _token_still_valid(self) -> bool:
@@ -481,9 +549,13 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             "orchestration.subscribeShell",
             {"omitOlderSettled": True, "requestCompletionMarker": True},
             self._on_shell_items,
+            on_end=self._on_stream_end,
         )
         await self.client.async_subscribe(
-            "scheduledTasks.subscribe", {}, self._on_scheduled_tasks
+            "scheduledTasks.subscribe",
+            {},
+            self._on_scheduled_tasks,
+            on_end=self._on_stream_end,
         )
         # Static info and polled data right away on (re)connect.
         self._config_fetched_at = None
@@ -544,16 +616,29 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
     def _apply_snapshot(self, item: dict[str, Any]) -> None:
         snapshot = item.get("snapshot") or {}
         projects = {p["id"]: p for p in snapshot.get("projects") or [] if p.get("id")}
-        if "resolvedRepositoryIdentityRoots" in item and not snapshot.get("threads"):
-            # A patch that only fills in repository identities.
-            self.data.projects.update(projects)
+        if "resolvedRepositoryIdentityRoots" in item and self._has_snapshot:
+            # A partial snapshot that only resolves repository identities. Like
+            # the T3 Code web client: keep every thread and project, and copy
+            # just the identity onto projects with the same workspace root.
+            for pid, patch in projects.items():
+                current = self.data.projects.get(pid)
+                if (
+                    current is not None
+                    and current.get("workspaceRoot") == patch.get("workspaceRoot")
+                    and patch.get("repositoryIdentity") is not None
+                ):
+                    self.data.projects[pid] = {
+                        **current,
+                        "repositoryIdentity": patch["repositoryIdentity"],
+                    }
             return
         old_threads = self.data.threads
         new_threads = {t["id"]: t for t in snapshot.get("threads") or [] if t.get("id")}
-        self.data.threads = new_threads
-        self.data.archived = {
+        new_archived = {
             t["id"]: t for t in snapshot.get("archivedThreads") or [] if t.get("id")
         }
+        self.data.threads = new_threads
+        self.data.archived = new_archived
         self.data.projects = projects
         older = snapshot.get("olderSettled") or {}
         self.data.older_settled = {
@@ -566,6 +651,10 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             # Report what changed while we were away.
             for thread_id, thread in new_threads.items():
                 self._emit_transitions(old_threads.get(thread_id), thread)
+            # Threads that finished and were archived while we were away.
+            for thread_id, old in old_threads.items():
+                if thread_id not in new_threads and thread_id in new_archived:
+                    self._emit_transitions(old, new_archived[thread_id])
         self._has_snapshot = True
         self.data.synced = True
         self._first_sync.set()
@@ -632,7 +721,7 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
                     STATUS_ROLLED_BACK: EVENT_TYPE_FAILED,
                     STATUS_INTERRUPTED: EVENT_TYPE_INTERRUPTED,
                     STATUS_CANCELLED: EVENT_TYPE_INTERRUPTED,
-                }.get(new_status or "", EVENT_TYPE_COMPLETED)
+                }.get(new_status or "", EVENT_TYPE_INTERRUPTED)
                 async_dispatcher_send(self.hass, signal, event_type, base)
         elif old is None and new_status in ACTIVE_STATUSES:
             bus.async_fire(EVENT_THREAD_STARTED, base)
@@ -704,18 +793,19 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             self._config_fetched_at is None
             or now - self._config_fetched_at > CONFIG_REFRESH_INTERVAL
         ):
-            await self._refresh_config()
-            self._config_fetched_at = now
+            if await self._refresh_config():
+                self._config_fetched_at = now
 
         if self.config_entry.options.get(CONF_USAGE, DEFAULT_USAGE) and (
             self._usage_fetched_at is None
             or now - self._usage_fetched_at > USAGE_REFRESH_INTERVAL
         ):
-            await self._refresh_usage()
-            self._usage_fetched_at = now
+            if await self._refresh_usage():
+                self._usage_fetched_at = now
         return data
 
-    async def _refresh_config(self) -> None:
+    async def _refresh_config(self) -> bool:
+        """Read config and providers. Returns False when it should be retried."""
         try:
             config = await self.client.async_call("server.getConfig", timeout=60)
             session = await self.client.async_get_auth_session()
@@ -723,7 +813,7 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             raise ConfigEntryAuthFailed(str(err)) from err
         except T3CodeError as err:
             _LOGGER.debug("Could not read the server config: %s", err)
-            return
+            return False
         self.data.session = session
         self.data.environment = dict(config.get("environment") or {})
         self.data.environment.pop("capabilities", None)
@@ -753,10 +843,18 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
             providers[instance]["models"] = len(provider.get("models") or [])
         self.data.providers = providers
         self.data.providers_loaded = True
+        return True
 
-    async def _refresh_usage(self) -> None:
+    def _usage_today(self) -> date:
+        """Today in the time zone the server groups usage by."""
+        return dt_util.now(self._usage_tz or dt_util.get_default_time_zone()).date()
+
+    async def _refresh_usage(self) -> bool:
+        """Read usage. Returns False when it should be retried."""
         tz_name = self.data.time_zone or str(self.hass.config.time_zone)
-        today = dt_util.now().date()
+        # Loading a zone can touch the disk, so use the async helper.
+        self._usage_tz = await dt_util.async_get_time_zone(tz_name)
+        today = self._usage_today()
         month_start = today.replace(day=1)
 
         async def _summary(since: str) -> dict[str, Any] | None:
@@ -775,10 +873,11 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
                 _LOGGER.debug("Usage summary unavailable: %s", err)
                 return None
 
-        today_summary = await _summary(today.isoformat())
+        today_summary, month_summary = await asyncio.gather(
+            _summary(today.isoformat()), _summary(month_start.isoformat())
+        )
         if today_summary is not None:
             self.data.usage_today = summarize_usage(today_summary)
-        month_summary = await _summary(month_start.isoformat())
         if month_summary is not None:
             self.data.usage_month = summarize_usage(month_summary)
         # Daily cost statistics: once per start fill the last COST_HISTORY_DAYS,
@@ -791,11 +890,25 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         if self.data.usage_month:
             self._merge_history(self.data.usage_month)
         if history is not None:
-            try:
-                await async_import_daily_cost(self.hass, self.config_entry.title, history)
-                self._cost_history_imported = True
-            except Exception:  # noqa: BLE001 - charts are a bonus, never break polling
-                _LOGGER.exception("Could not store the daily cost statistics")
+            # Only rewrite the statistics when a day's cost actually changed.
+            signature = (
+                history.get("sinceDay"),
+                history.get("untilDay"),
+                tuple(
+                    sorted(
+                        (str(b.get("day")), str(b.get("model")), str(b.get("costUsd")))
+                        for b in history.get("buckets") or []
+                    )
+                ),
+            )
+            if signature != self._last_cost_import:
+                try:
+                    await async_import_daily_cost(self.hass, self.config_entry, history)
+                    self._cost_history_imported = True
+                    self._last_cost_import = signature
+                except Exception:  # noqa: BLE001 - charts are a bonus, never break polling
+                    _LOGGER.exception("Could not store the daily cost statistics")
+        return today_summary is not None and month_summary is not None
 
     def _merge_history(self, summary: dict[str, Any]) -> None:
         """Fold a summary's per-day cost and tokens into the rolling history."""
@@ -807,5 +920,5 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
                 "cost": round(float(cost_by_day.get(day) or 0), 2),
                 "tokens": int(tokens_by_day.get(day) or 0),
             }
-        cutoff = (dt_util.now().date() - timedelta(days=COST_HISTORY_DAYS - 1)).isoformat()
+        cutoff = (self._usage_today() - timedelta(days=COST_HISTORY_DAYS - 1)).isoformat()
         self.data.daily_history = {d: history[d] for d in sorted(history) if d >= cutoff}

@@ -13,9 +13,14 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+try:
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+except ImportError:  # Home Assistant < 2025.3
+    from homeassistant.helpers.entity_platform import (
+        AddEntitiesCallback as AddConfigEntryEntitiesCallback,
+    )
 
-from .const import ACTIVE_STATUSES
+from .const import ACTIVE_STATUSES, SCOPE_OPERATE
 from .coordinator import T3CodeCoordinator, is_settled, needs_input
 from .entity import (
     T3CodeEntity,
@@ -124,7 +129,16 @@ class T3ConnectedSensor(T3CodeEntity, BinarySensorEntity):
             "sequence": data.sequence,
             "last_event": data.last_event.isoformat() if data.last_event else None,
             "disconnect_reason": data.disconnect_reason,
+            # Lets the cards hide action buttons for a read-only token, even
+            # when the (diagnostic) token sensor is disabled.
+            "can_operate": (
+                SCOPE_OPERATE in scopes if (scopes := _scopes(data.session)) else None
+            ),
         }
+
+
+def _scopes(session: dict[str, Any]) -> set[str]:
+    return set(session.get("scopes") or []) | set(session.get("permissions") or [])
 
 
 class T3HubBinarySensor(T3CodeEntity, BinarySensorEntity):

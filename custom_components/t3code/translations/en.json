@@ -44,7 +44,8 @@
       "already_configured": "This T3 Code server is already configured",
       "reauth_successful": "Reauthentication was successful",
       "reconfigure_successful": "Reconfiguration was successful",
-      "wrong_server": "This URL points to a different T3 Code server. To add that server, use Add integration instead."
+      "wrong_server": "This URL points to a different T3 Code server. To add that server, use Add integration instead.",
+      "server_in_use": "This T3 Code server is already set up in another entry. Remove the duplicate entry first."
     }
   },
   "options": {
@@ -355,6 +356,18 @@
     },
     "model_required": {
       "message": "The project has no default model; pass provider and model."
+    },
+    "unknown_task": {
+      "message": "Scheduled task {task_id} was not found."
+    },
+    "model_for_provider": {
+      "message": "Set a model too when you choose a provider."
+    },
+    "branch_needs_worktree": {
+      "message": "A branch needs a worktree base: set worktree_base too."
+    },
+    "no_response": {
+      "message": "Set a decision (for approvals) or answers (for questions)."
     }
   },
   "services": {
@@ -655,6 +668,10 @@
         "status": {
           "name": "Status",
           "description": "Only these statuses."
+        },
+        "include_archived": {
+          "name": "Include archived",
+          "description": "Also return archived sessions (marked with archived: true)."
         }
       }
     }

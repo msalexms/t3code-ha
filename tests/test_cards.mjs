@@ -611,4 +611,64 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   assert(!usageHtml.includes("cache hit rate"), "show_cache: false ignored");
 }
 
+{
+  // Robustness against odd config values and an offline server.
+  const hass = makeHass();
+  const costHistory = {};
+  for (let i = 0; i < 40; i++) {
+    const d = new Date(Date.now() - i * 86400000);
+    costHistory[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`] = i + 1;
+  }
+  hass.states["sensor.t3_code_my_pc_cost_this_month"].attributes.cost_history = costHistory;
+  const Chart = registry.get("t3code-daily-chart-card");
+
+  const evil = new Chart();
+  evil.setConfig({ metric: "cost", color: "red;position:fixed;inset:0", title: "Costs $' in $& August" });
+  evil.hass = hass;
+  const evilHtml = evil.shadowRoot.innerHTML;
+  assert(!evilHtml.includes("position:fixed"), "color escaped its CSS declaration");
+  assert(evilHtml.includes("Costs $&#39; in $&amp; August") || evilHtml.includes("Costs $' in $& August"), "title with $ was mangled");
+  assert.equal((evilHtml.match(/class="t3-card-title"/g) || []).length, 1, "title duplicated the card");
+  assert.equal((evilHtml.match(/<ha-card>/g) || []).length, 1, "title injected markup");
+
+  const nan = new Chart();
+  nan.setConfig({ metric: "cost", days: "30d", height: "big" });
+  nan.hass = hass;
+  assert.equal((nan.shadowRoot.innerHTML.match(/class="bar/g) || []).length, 30, "non-numeric days must fall back to 30");
+  assert(!nan.shadowRoot.innerHTML.includes("NaN"), "NaN leaked into the chart");
+
+  // Offline: unavailable sensors must not read as "all calm" or keep action buttons.
+  const offline = makeHass();
+  for (const [id, st] of Object.entries(offline.states)) {
+    if (id.startsWith("sensor.t3_code_my_pc_")) offline.states[id] = { ...st, state: "unavailable", attributes: {} };
+  }
+  for (const tag of ["t3code-status-card", "t3code-attention-card", "t3code-sessions-card", "t3code-projects-card"]) {
+    const Card = registry.get(tag);
+    const card = new Card();
+    card.setConfig({});
+    card.hass = offline;
+    const html = card.shadowRoot.innerHTML;
+    assert(html.includes("T3 Code is offline"), `${tag} does not show the offline state`);
+    assert(!html.includes("data-action"), `${tag} shows actions while offline`);
+    // Comes back when the server does.
+    card.hass = makeHass();
+    assert(!card.shadowRoot.innerHTML.includes("T3 Code is offline"), `${tag} stays offline`);
+  }
+
+  // A read-only token hides actions even when the token sensor is disabled.
+  const Status = registry.get("t3code-status-card");
+  for (const canOp of [false, true]) {
+    const h = makeHass();
+    delete h.states["sensor.t3_code_my_pc_token_expires"];
+    h.entities["binary_sensor.t3_code_my_pc_connected"] = {
+      entity_id: "binary_sensor.t3_code_my_pc_connected", platform: "t3code", device_id: "dev_hub_1", translation_key: "connected",
+    };
+    h.states["binary_sensor.t3_code_my_pc_connected"] = { state: "on", attributes: { synced: true, can_operate: canOp } };
+    const card = new Status();
+    card.setConfig({});
+    card.hass = h;
+    assert.equal(card.shadowRoot.innerHTML.includes('data-action="stop"'), canOp, `can_operate=${canOp} not honoured`);
+  }
+}
+
 console.log("ALL_CARDS_JS_TESTS_PASSED");

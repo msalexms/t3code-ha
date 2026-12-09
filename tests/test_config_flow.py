@@ -88,3 +88,45 @@ async def test_legacy_url_unique_id_is_upgraded(hass):
     assert result["reason"] == "reconfigure_successful"
     assert entry.unique_id == "env1"
     assert entry.data["url"] == "http://192.168.1.20:3773"
+
+
+async def test_legacy_entry_cannot_take_another_entrys_server_id(hass):
+    """A URL-keyed entry upgraded on reauth must not duplicate a unique id."""
+    MockConfigEntry(domain="t3code", unique_id="env1", data={"url": "http://a", "token": "x"}).add_to_hass(hass)
+    legacy = MockConfigEntry(
+        domain="t3code",
+        unique_id="http://192.168.1.10:3773",
+        data={"url": "http://192.168.1.10:3773", "token": "old-token", "verify_ssl": True},
+    )
+    legacy.add_to_hass(hass)
+    with (
+        patch("custom_components.t3code.config_flow._validate", AsyncMock(return_value=INFO)),
+        patch("custom_components.t3code.async_setup_entry", return_value=True),
+    ):
+        result = await legacy.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"url": "http://192.168.1.10:3773", "token": "new-token"}
+        )
+    assert result["reason"] == "server_in_use"
+    assert legacy.unique_id == "http://192.168.1.10:3773"
+
+
+async def test_adding_a_configured_server_updates_verify_ssl(hass):
+    entry = MockConfigEntry(
+        domain="t3code",
+        unique_id="env1",
+        data={"url": "https://t3.local", "token": "old-token", "verify_ssl": False},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.t3code.config_flow._validate", AsyncMock(return_value=INFO)),
+        patch("custom_components.t3code.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_init("t3code", context={"source": "user"})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"url": "https://t3.local", "token": "new-token", "verify_ssl": True},
+        )
+    assert result["reason"] == "already_configured"
+    assert entry.data["verify_ssl"] is True
+    assert entry.data["token"] == "new-token"

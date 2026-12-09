@@ -12,21 +12,48 @@ from datetime import date, datetime, timedelta
 import logging
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util, slugify
 
-from .const import DOMAIN
+from .const import CONF_STATISTIC_ID, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def cost_statistic_id(title: str) -> str:
-    """Statistic id of the daily cost, e.g. ``t3code:t3_code_mi_pc_daily_cost``.
-
-    Built from the entry title like the entity ids, so a dashboard only needs
-    the same prefix for both.
-    """
+def legacy_cost_statistic_id(title: str) -> str:
+    """Statistic id derived from a title, e.g. ``t3code:t3_code_mi_pc_daily_cost``."""
     return f"{DOMAIN}:{slugify(title)}_daily_cost"
+
+
+def cost_statistic_id(entry: ConfigEntry) -> str:
+    """Statistic id of the daily cost.
+
+    Frozen in the entry data the first time (see ``async_ensure_statistic_id``),
+    so renaming the integration does not start a new, empty history.
+    """
+    return entry.data.get(CONF_STATISTIC_ID) or legacy_cost_statistic_id(entry.title)
+
+
+@callback
+def async_ensure_statistic_id(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Store the entry's statistic id, unique across the T3 Code entries."""
+    if entry.data.get(CONF_STATISTIC_ID):
+        return
+    statistic_id = legacy_cost_statistic_id(entry.title)
+    taken = {
+        other.data.get(CONF_STATISTIC_ID)
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id
+    }
+    if statistic_id in taken:
+        # Two servers with the same name must not share one history.
+        statistic_id = statistic_id.replace(
+            "_daily_cost", f"_{slugify(entry.entry_id)[-6:]}_daily_cost"
+        )
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_STATISTIC_ID: statistic_id}
+    )
 
 
 def _day_start(day: date, tz: Any) -> datetime:
@@ -35,7 +62,7 @@ def _day_start(day: date, tz: Any) -> datetime:
 
 async def async_import_daily_cost(
     hass: HomeAssistant,
-    title: str,
+    entry: ConfigEntry,
     summary: dict[str, Any],
 ) -> None:
     """Write one statistics row per day of the summary range."""
@@ -49,6 +76,7 @@ async def async_import_daily_cost(
     )
     from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
         async_add_external_statistics,
+        get_last_statistics,
         statistics_during_period,
     )
 
@@ -65,10 +93,11 @@ async def async_import_daily_cost(
         if day := bucket.get("day"):
             by_day[day] = by_day.get(day, 0.0) + float(bucket.get("costUsd") or 0)
 
-    statistic_id = cost_statistic_id(title)
+    statistic_id = cost_statistic_id(entry)
     start = _day_start(first, tz)
+    instance = get_instance(hass)
     # Continue the running total from the last row before this range.
-    previous = await get_instance(hass).async_add_executor_job(
+    previous = await instance.async_add_executor_job(
         statistics_during_period,
         hass,
         start - timedelta(days=62),
@@ -79,7 +108,20 @@ async def async_import_daily_cost(
         {"sum"},
     )
     rows = previous.get(statistic_id) or []
-    total = float(rows[-1].get("sum") or 0) if rows else 0.0
+    if rows:
+        total = float(rows[-1].get("sum") or 0)
+    else:
+        # Nothing in the last 62 days (e.g. Home Assistant was off for months):
+        # continue from the newest row, if it is older than this range.
+        newest = await instance.async_add_executor_job(
+            get_last_statistics, hass, 1, statistic_id, False, {"sum"}
+        )
+        last_rows = newest.get(statistic_id) or []
+        total = (
+            float(last_rows[0].get("sum") or 0)
+            if last_rows and last_rows[0]["start"] < start.timestamp()
+            else 0.0
+        )
 
     stats: list[StatisticData] = []
     day = first
@@ -92,7 +134,7 @@ async def async_import_daily_cost(
     metadata: dict[str, Any] = {
         "has_mean": False,
         "has_sum": True,
-        "name": f"{title} daily cost",
+        "name": f"{entry.title} daily cost",
         "source": DOMAIN,
         "statistic_id": statistic_id,
         "unit_class": None,
@@ -107,5 +149,7 @@ async def async_import_daily_cost(
     else:
         metadata["mean_type"] = StatisticMeanType.NONE
         metadata.pop("has_mean")
+    if "unit_class" not in StatisticMetaData.__annotations__:  # older Home Assistant
+        metadata.pop("unit_class")
     async_add_external_statistics(hass, StatisticMetaData(**metadata), stats)
     _LOGGER.debug("Imported %s daily cost rows into %s", len(stats), statistic_id)

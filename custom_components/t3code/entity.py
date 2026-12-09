@@ -9,7 +9,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+try:
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+except ImportError:  # Home Assistant < 2025.3
+    from homeassistant.helpers.entity_platform import (
+        AddEntitiesCallback as AddConfigEntryEntitiesCallback,
+    )
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -107,8 +112,13 @@ class T3CodeEntity(CoordinatorEntity[T3CodeCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Available while the socket is up."""
-        return self.coordinator.data.connected and super().available
+        """Available while the socket is up and the snapshot is current.
+
+        After a reconnect the old thread list is kept until the new snapshot
+        arrives; until then it may describe threads that no longer exist.
+        """
+        data = self.coordinator.data
+        return data.connected and data.synced and super().available
 
 
 class T3CodeProjectEntity(T3CodeEntity):
@@ -230,6 +240,19 @@ def async_cleanup_devices(hass: HomeAssistant, coordinator: T3CodeCoordinator) -
         project_identifier(coordinator, pid): project.get("title")
         for pid, project in coordinator.data.projects.items()
     }
+    # Walking the registries is the expensive part: skip it when nothing that
+    # decides which devices and entities exist has changed since the last run.
+    signature = (
+        frozenset(wanted),
+        frozenset(titles.items()),
+        coordinator.data.tasks_loaded,
+        frozenset(scheduled_task_ids(coordinator)),
+        coordinator.data.providers_loaded,
+        frozenset(enabled_provider_ids(coordinator)),
+    )
+    if signature == getattr(coordinator, "cleanup_signature", None):
+        return
+    coordinator.cleanup_signature = signature
     registry = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(registry, entry_id):
         if not device.identifiers & wanted:

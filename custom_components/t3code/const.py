@@ -11,6 +11,8 @@ MANUFACTURER: Final = "T3 Tools"
 CONF_URL: Final = "url"
 CONF_TOKEN: Final = "token"
 CONF_VERIFY_SSL: Final = "verify_ssl"
+# Frozen daily cost statistic id (stored in the entry data).
+CONF_STATISTIC_ID: Final = "statistic_id"
 
 # Options
 CONF_SCAN_INTERVAL: Final = "scan_interval"

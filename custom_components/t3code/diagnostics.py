@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
+from .api import scrub
 from .const import CONF_TOKEN
 
 if TYPE_CHECKING:
@@ -21,19 +22,30 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: T3CodeConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    coordinator = entry.runtime_data
+    entry_info = async_redact_data(
+        {
+            "data": dict(entry.data),
+            "options": dict(entry.options),
+            "state": str(entry.state),
+            "reason": entry.reason,
+        },
+        TO_REDACT,
+    )
+    # Not set when the setup failed (e.g. a revoked token), which is exactly
+    # when someone downloads diagnostics.
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None:
+        return {"entry": entry_info, "note": "The entry is not loaded."}
     data = coordinator.data
     stats = coordinator.stats()
     return {
-        "entry": async_redact_data(
-            {"data": dict(entry.data), "options": dict(entry.options)}, TO_REDACT
-        ),
+        "entry": entry_info,
         "connection": {
             "url": coordinator.client.base_url,
             "connected": data.connected,
             "synced": data.synced,
             "sequence": data.sequence,
-            "disconnect_reason": data.disconnect_reason,
+            "disconnect_reason": scrub(data.disconnect_reason),
         },
         "session": async_redact_data(data.session, TO_REDACT),
         "environment": data.environment,

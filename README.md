@@ -98,14 +98,14 @@ with no other effect.
 | Scheduled tasks · Next scheduled run | |
 | Providers ready | Plus one status sensor per enabled provider (Claude, Codex, OpenCode…) with its version and session count |
 | Host CPU / Host memory used / Host memory available | |
-| Cost today · Tokens today · Cost this month · Tokens this month | From T3 Code's usage analyzer. The cost sensors include `cost_by_day`, `cost_by_model`, `cost_by_provider` and `cache_hit_ratio`; the token sensors include `tokens_by_day`, `tokens_by_model`, `tokens_by_provider` and the input/output/cache split |
+| Cost today · Tokens today · Cost this month · Tokens this month | From T3 Code's usage analyzer. All four include the breakdown by model and provider (`cost_by_model`, `cost_by_provider`, `tokens_by_model`, `tokens_by_provider`); the token sensors also have the input/output/cache split. The *this month* sensors add the per-day values (`cost_by_day`, `tokens_by_day`) and the last 60 days (`cost_history`, `tokens_history`) |
 | Projected cost this month · Average daily cost | End-of-month projection at the current pace |
 | Database size · Server version · Token expires | Diagnostics |
 
 **Binary sensors:** Connected, Working, Needs attention, Failed sessions in inbox,
 Usage limit reached, Provider problem.
 
-**Buttons:** Refresh, Reconnect. **Event:** *Session activity* (`thread_started`,
+**Buttons:** Refresh, Reconnect (reconnects right away, skipping any wait between retries). **Event:** *Session activity* (`thread_started`,
 `thread_completed`, `thread_failed`, `thread_interrupted`, `request_pending`).
 
 ### One device per project (optional)
@@ -229,7 +229,9 @@ the same dashboard built from native Home Assistant cards and the cards above. R
 The integration stores each day's cost as a long-term statistic
 (`t3code:<prefix>_daily_cost`, e.g. `t3code:t3_code_my_pc_daily_cost`) and backfills the
 last 60 days on startup, so you can use the native *Statistics graph* card. The exact ID is
-in the `statistic_id` attribute of the *Cost this month* sensor.
+in the `statistic_id` attribute of the *Cost this month* sensor. It is fixed when the
+integration is set up, so renaming the integration later keeps the same history; a second
+server with the same name gets its own ID.
 
 ```yaml
 type: statistics-graph
@@ -246,7 +248,7 @@ entities:
 | Action | What it does |
 |---|---|
 | `t3code.send_message` | Sends a message to a session (`mode`: `queue`, `steer`, `interrupt`). Returns a response |
-| `t3code.start_thread` | Starts a session in a project (by id, name or folder) with a first message. Returns `thread_id` and `url` |
+| `t3code.start_thread` | Starts a session in a project (by id, name or folder) with a first message. Returns `thread_id` and `url`. Model and permissions default to the project's default model and your latest session (in that project when it has one); with no session to copy, permissions default to `approval-required`. `provider` needs `model`, and `branch` needs `worktree_base` |
 | `t3code.stop_thread` | Stops a session (`force: true` to kill it) |
 | `t3code.respond_request` | Approves or declines the pending request (`decision`) or answers questions (`answers`) |
 | `t3code.settle_thread` / `unsettle_thread` | Settle / move back to the inbox |
@@ -255,7 +257,7 @@ entities:
 | `t3code.snooze_thread` / `unsnooze_thread` | Snooze (`until` or `duration`) |
 | `t3code.mark_unread` | Mark as unread |
 | `t3code.run_scheduled_task` / `set_scheduled_task_enabled` | Scheduled tasks |
-| `t3code.get_threads` | Returns the list of sessions (filter by project or status) |
+| `t3code.get_threads` | Returns the list of sessions (filter by project or status; `include_archived: true` adds archived ones) |
 
 ## Events
 
@@ -349,8 +351,10 @@ Home Assistant ──HTTP── GET  /api/auth/session              (checks the 
 ```
 
 If the connection drops, the integration reconnects with backoff and receives a fresh
-snapshot; status changes that happened while it was disconnected are fired as events
-once it's back.
+snapshot; status changes that happened while it was disconnected (including sessions that
+finished and were archived meanwhile) are fired as events once it's back. Until that
+snapshot arrives the entities stay *unavailable* instead of showing stale data, and the
+cards show *T3 Code is offline*.
 
 ## Troubleshooting
 
@@ -361,11 +365,12 @@ once it's back.
 | *The token needs at least the orchestration:read scope* | Issue the token with `--scope orchestration:read`. |
 | Buttons or actions fail with *T3 Code refused the command* | The token doesn't have `orchestration:operate`. |
 | Cost sensors are empty | The token doesn't have `diagnostics:read`, or *Usage and cost sensors* is turned off. |
-| Entities are *unavailable* | The WebSocket connection dropped; check *Connected* and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
+| Entities are *unavailable* | The WebSocket connection dropped; check *Connected* (its `disconnect_reason` attribute says why) and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
 | The dashboard says *Timeout waiting for strategy element* | The browser still has the old frontend cached. Reload with Ctrl+F5. |
 | Cards show *Configuration error* right after an update | The browser still has the old card code cached. Reload with Ctrl+F5. |
 | The token stopped working, or T3 Code moved to another IP | You don't need to delete the integration: *Settings → Devices & services → T3 Code → ⋮ → Reconfigure* lets you change the URL and keep the current token (leave the token field blank). If Home Assistant asks you to re-authenticate, the URL is pre-filled. |
 | Reconfigure says *This URL points to a different T3 Code server* | Each integration entry belongs to one T3 Code server, so its history and devices don't get mixed. To add another server, use *Add integration*. |
+| Re-authentication says *This T3 Code server is already set up in another entry* | The same server was added twice. Remove the older entry and keep the one that works. |
 
 For more detail, enable debug logging in `configuration.yaml` and download the diagnostics
 from *Settings → Devices & services → T3 Code → ⋮ → Download diagnostics* (the token is redacted):

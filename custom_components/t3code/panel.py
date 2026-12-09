@@ -62,6 +62,7 @@ def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
     if entries:
         entries.add(entry_id)
         return
+    lovelace = None
     try:
         from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
 
@@ -69,9 +70,12 @@ def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
         if lovelace is None:
             _LOGGER.debug("Lovelace is not loaded; skipping the T3 Code dashboard")
             return
-        if PANEL_URL in lovelace.dashboards:
+        # Any panel at that path (a dashboard, panel_custom, another integration).
+        if PANEL_URL in lovelace.dashboards or PANEL_URL in hass.data.get(
+            "frontend_panels", {}
+        ):
             _LOGGER.info(
-                "A dashboard already uses /%s; not adding the T3 Code dashboard",
+                "Something already uses /%s; not adding the T3 Code dashboard",
                 PANEL_URL,
             )
             return
@@ -87,6 +91,9 @@ def async_register_panel(hass: HomeAssistant, entry_id: str) -> None:
         )
     except Exception:  # noqa: BLE001 - the panel is optional
         _LOGGER.warning("Could not add the T3 Code dashboard", exc_info=True)
+        # Leave nothing half registered, so a later reload can try again.
+        if lovelace is not None:
+            lovelace.dashboards.pop(PANEL_URL, None)
         return
     entries.add(entry_id)
 

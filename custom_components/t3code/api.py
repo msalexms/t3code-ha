@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 import itertools
 import json
 import logging
+import re
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 import uuid
@@ -33,6 +34,17 @@ REQUEST_TIMEOUT = 30
 WS_MAX_MSG_SIZE = 64 * 1024 * 1024
 
 StreamCallback = Callable[[list[Any]], Awaitable[None] | None]
+# Called once when the server ends a stream on its own (argument: the reason).
+StreamEndCallback = Callable[[str], None]
+
+_TICKET_RE = re.compile(r"(wsTicket=)[^&\s'\"]+")
+
+
+def scrub(text: str | None) -> str | None:
+    """Remove WebSocket tickets from an error message."""
+    if text is None:
+        return None
+    return _TICKET_RE.sub(r"\1***", text)
 
 
 class T3CodeError(Exception):
@@ -117,6 +129,7 @@ class T3CodeClient:
         self._ids = itertools.count(1)
         self._pending: dict[str, asyncio.Future[Any]] = {}
         self._streams: dict[str, StreamCallback] = {}
+        self._stream_ends: dict[str, StreamEndCallback] = {}
         self._request_tags: dict[str, str] = {}
         self._send_lock = asyncio.Lock()
         self._closed_event = asyncio.Event()
@@ -210,9 +223,14 @@ class T3CodeClient:
         except aiohttp.WSServerHandshakeError as err:
             if err.status in (401, 403, 1008):
                 raise T3CodeAuthError(f"WebSocket refused: {err.status}") from err
-            raise T3CodeConnectionError(f"WebSocket handshake failed: {err}") from err
+            # Never str(err): it includes the URL, and with it the ticket.
+            raise T3CodeConnectionError(
+                f"WebSocket handshake failed: {err.status} {err.message}"
+            ) from err
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise T3CodeConnectionError(f"WebSocket connect failed: {err}") from err
+            raise T3CodeConnectionError(
+                f"WebSocket connect failed: {scrub(str(err)) or type(err).__name__}"
+            ) from err
         self.disconnect_reason = None
         self._closed_event.clear()
         self._reader = asyncio.create_task(self._read_loop(), name="t3code-ws-reader")
@@ -242,6 +260,8 @@ class T3CodeClient:
                 future.set_exception(err)
         self._pending.clear()
         self._streams.clear()
+        self._stream_ends.clear()
+        self._request_tags.clear()
 
     async def _send(self, message: dict[str, Any]) -> None:
         ws = self._ws
@@ -268,13 +288,13 @@ class T3CodeClient:
                 elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING):
                     break
                 elif msg.type == aiohttp.WSMsgType.ERROR:
-                    self.disconnect_reason = str(ws.exception())
+                    self.disconnect_reason = scrub(str(ws.exception()))
                     break
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("T3 Code socket reader failed")
-            self.disconnect_reason = str(err)
+            self.disconnect_reason = scrub(str(err))
         finally:
             if self.disconnect_reason is None:
                 self.disconnect_reason = f"closed ({ws.close_code})"
@@ -313,16 +333,21 @@ class T3CodeClient:
                     _LOGGER.exception("Error handling stream values")
         elif tag == "Exit":
             request_id = str(data.get("requestId"))
-            self._streams.pop(request_id, None)
+            was_stream = self._streams.pop(request_id, None) is not None
+            on_end = self._stream_ends.pop(request_id, None)
             future = self._pending.pop(request_id, None)
             exit_ = data.get("exit") or {}
             if future is None or future.done():
-                if exit_.get("_tag") == "Failure":
-                    _LOGGER.debug(
-                        "Stream %s ended with failure: %s",
-                        request_id,
-                        _describe_cause(exit_.get("cause")),
+                tag_name = self._request_tags.pop(request_id, "stream")
+                if was_stream:
+                    reason = (
+                        _describe_cause(exit_.get("cause"))
+                        if exit_.get("_tag") == "Failure"
+                        else "ended by the server"
                     )
+                    _LOGGER.debug("Stream %s (%s) ended: %s", request_id, tag_name, reason)
+                    if on_end is not None:
+                        on_end(f"{tag_name}: {reason}")
                 return
             if exit_.get("_tag") == "Success":
                 future.set_result(exit_.get("value"))
@@ -375,26 +400,45 @@ class T3CodeClient:
             self._request_tags.pop(request_id, None)
 
     async def async_subscribe(
-        self, tag: str, payload: dict[str, Any] | None, callback: StreamCallback
+        self,
+        tag: str,
+        payload: dict[str, Any] | None,
+        callback: StreamCallback,
+        *,
+        on_end: StreamEndCallback | None = None,
     ) -> str:
-        """Start a streaming RPC. Values are delivered to ``callback``."""
+        """Start a streaming RPC. Values are delivered to ``callback``.
+
+        ``on_end`` is called if the server ends the stream while the socket
+        stays open (not when the socket closes or on ``async_unsubscribe``).
+        """
         request_id = str(next(self._ids))
         self._streams[request_id] = callback
         self._request_tags[request_id] = tag
-        await self._send(
-            {
-                "_tag": "Request",
-                "id": request_id,
-                "tag": tag,
-                "payload": payload or {},
-                "headers": [],
-            }
-        )
+        if on_end is not None:
+            self._stream_ends[request_id] = on_end
+        try:
+            await self._send(
+                {
+                    "_tag": "Request",
+                    "id": request_id,
+                    "tag": tag,
+                    "payload": payload or {},
+                    "headers": [],
+                }
+            )
+        except T3CodeError:
+            self._streams.pop(request_id, None)
+            self._stream_ends.pop(request_id, None)
+            self._request_tags.pop(request_id, None)
+            raise
         return request_id
 
     async def async_unsubscribe(self, request_id: str) -> None:
         """Interrupt a streaming RPC."""
         self._streams.pop(request_id, None)
+        self._stream_ends.pop(request_id, None)
+        self._request_tags.pop(request_id, None)
         if self.connected:
             await self._send({"_tag": "Interrupt", "requestId": request_id})
 
