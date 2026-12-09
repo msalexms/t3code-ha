@@ -3184,3 +3184,251 @@ for (const def of CARD_DEFS) {
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// Dashboard strategy: `strategy: {type: custom:t3code}` generates the whole
+// T3 Code dashboard from the integration's entities (no prefixes to edit).
+// The integration also registers a "T3 Code" sidebar panel that uses it.
+// ---------------------------------------------------------------------------
+
+const STRATEGY_TEXT = {
+  es: {
+    title: "T3 Code",
+    now: "Ahora", usage: "Uso", sessions: "Sesiones", projects: "Proyectos", system: "Sistema",
+    needsYou: "Te necesita", today: "Hoy", cost: "Coste", working: "Trabajando", inbox: "Bandeja",
+    openPrs: "PRs abiertas", machine: "Equipo", cpu: "CPU", memory: "Memoria",
+    costPerDay: "Coste por día", thisMonth: "Este mes", spent: "Gastado", forecast: "Previsión",
+    dailyAvg: "Media diaria", breakdown: "Reparto", last48: "Últimas 48 h", waiting: "Esperando",
+    connection: "Conexión", version: "Versión", tokenExpires: "Token caduca", database: "Base de datos",
+    refresh: "Actualizar", reconnect: "Reconectar", providers: "Proveedores", schedule: "Programación",
+    tasks: "Tareas", next: "Próxima",
+    missing: "No se encontró ninguna instancia de T3 Code. Añade la integración en *Ajustes → Dispositivos y servicios*.",
+  },
+  en: {
+    title: "T3 Code",
+    now: "Now", usage: "Usage", sessions: "Sessions", projects: "Projects", system: "System",
+    needsYou: "Needs you", today: "Today", cost: "Cost", working: "Working", inbox: "Inbox",
+    openPrs: "Open PRs", machine: "Machine", cpu: "CPU", memory: "Memory",
+    costPerDay: "Cost per day", thisMonth: "This month", spent: "Spent", forecast: "Forecast",
+    dailyAvg: "Daily average", breakdown: "Breakdown", last48: "Last 48 h", waiting: "Waiting",
+    connection: "Connection", version: "Version", tokenExpires: "Token expires", database: "Database",
+    refresh: "Refresh", reconnect: "Reconnect", providers: "Providers", schedule: "Schedule",
+    tasks: "Tasks", next: "Next",
+    missing: "No T3 Code instance found. Add the integration in *Settings → Devices & services*.",
+  },
+};
+
+function slugifyName(text) {
+  return String(text || "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function buildT3Dashboard(config, hass) {
+  const T = STRATEGY_TEXT[getLang(hass)];
+  const hub = resolveHub(hass, config || {});
+  if (!hub.deviceId) {
+    return {
+      title: T.title,
+      views: [{ title: T.title, cards: [{ type: "markdown", content: T.missing }] }],
+    };
+  }
+  const id = (key) => {
+    const entityId = hub.byKey[key];
+    return entityId && hass.states?.[entityId] ? entityId : null;
+  };
+  const custom = (type, extra = {}) => ({
+    type: `custom:t3code-${type}-card`,
+    device_id: hub.deviceId,
+    ...extra,
+    grid_options: { columns: "full" },
+  });
+  const tile = (key, name, color, extra = {}) =>
+    id(key) ? { type: "tile", entity: id(key), name, color, ...extra } : null;
+  const half = { grid_options: { columns: 6 } };
+  const trend = (hours) => ({
+    features: [{ type: "trend-graph", hours_to_show: hours }],
+    features_position: "bottom",
+  });
+  const heading = (text, icon, extra = {}) => ({ type: "heading", heading: text, icon, ...extra });
+  const compact = (cards) => cards.filter(Boolean);
+  const basePath =
+    config?.url_path ||
+    (typeof location !== "undefined" ? location.pathname.split("/")[1] : "") ||
+    "t3-code";
+
+  const costMonth = id("cost_month");
+  const device = hass.devices?.[hub.deviceId];
+  const statisticId =
+    (costMonth && hass.states[costMonth]?.attributes?.statistic_id) ||
+    `${CARD_PREFIX}:${slugifyName(device?.name || "")}_daily_cost`;
+
+  const tasksVisible = id("scheduled_tasks")
+    ? [{ condition: "numeric_state", entity: id("scheduled_tasks"), above: 0 }]
+    : undefined;
+
+  const badges = compact([
+    id("connected") && {
+      type: "entity", entity: id("connected"), show_name: true, color: "red",
+      visibility: [{ condition: "state", entity: id("connected"), state: "off" }],
+    },
+    id("providers_problem") && {
+      type: "entity", entity: id("providers_problem"), name: T.providers, show_name: true,
+      color: "amber",
+      tap_action: { action: "navigate", navigation_path: `/${basePath}/system` },
+      visibility: [{ condition: "state", entity: id("providers_problem"), state: "on" }],
+    },
+  ]);
+
+  const attentionConditions = compact([
+    id("pending_requests") && { condition: "numeric_state", entity: id("pending_requests"), above: 0 },
+    id("failed") && { condition: "state", entity: id("failed"), state: "on" },
+  ]);
+
+  const nowView = {
+    title: T.now, path: "now", icon: "mdi:robot-outline", type: "sections", max_columns: 3,
+    badges,
+    sections: [
+      {
+        type: "grid", column_span: 3,
+        visibility: attentionConditions.length
+          ? [{ condition: "or", conditions: attentionConditions }]
+          : undefined,
+        cards: [heading(T.needsYou, "mdi:hand-back-right-outline"), custom("attention")],
+      },
+      { type: "grid", column_span: 2, cards: [custom("status")] },
+      {
+        type: "grid",
+        cards: compact([
+          heading(T.today, "mdi:calendar-today"),
+          tile("cost_today", T.cost, "green", { ...half, ...trend(24) }),
+          tile("running_sessions", T.working, "blue", { ...half, ...trend(24) }),
+          tile("inbox_sessions", T.inbox, "indigo", half),
+          tile("open_pull_requests", T.openPrs, "purple", half),
+          heading(T.machine, "mdi:desktop-tower-monitor", { heading_style: "subtitle" }),
+          tile("cpu", T.cpu, "amber", { ...half, ...trend(6) }),
+          tile("memory_used", T.memory, "deep-orange", { ...half, ...trend(6) }),
+        ]),
+      },
+    ],
+  };
+
+  const usageView = {
+    title: T.usage, path: "usage", icon: "mdi:chart-bar", type: "sections", max_columns: 3,
+    sections: [
+      {
+        type: "grid", column_span: 2,
+        cards: [
+          heading(T.costPerDay, "mdi:chart-bar"),
+          {
+            type: "statistics-graph", title: "", chart_type: "bar", period: "day",
+            stat_types: ["change"], days_to_show: 30, hide_legend: true,
+            entities: [{ entity: statisticId, name: T.cost }],
+            grid_options: { columns: "full", rows: 6 },
+          },
+        ],
+      },
+      {
+        type: "grid",
+        cards: compact([
+          heading(T.thisMonth, "mdi:calendar-month"),
+          tile("cost_month", T.spent, "blue", half),
+          tile("cost_month_projected", T.forecast, "amber", half),
+          tile("cost_daily_average", T.dailyAvg, "teal", half),
+          tile("cost_today", T.today, "green", half),
+          heading(T.breakdown, "mdi:chart-donut", { heading_style: "subtitle" }),
+          custom("usage", { period: "month", max_models: 5 }),
+        ]),
+      },
+    ],
+  };
+
+  const historyEntities = compact([
+    id("running_sessions") && { entity: id("running_sessions"), name: T.working },
+    id("waiting_sessions") && { entity: id("waiting_sessions"), name: T.waiting },
+    id("inbox_sessions") && { entity: id("inbox_sessions"), name: T.inbox },
+  ]);
+
+  const sessionsView = {
+    title: T.sessions, path: "sessions", icon: "mdi:forum-outline", type: "sections", max_columns: 3,
+    sections: [
+      {
+        type: "grid", column_span: 2,
+        cards: [heading(T.inbox, "mdi:inbox-outline"), custom("sessions", { source: "inbox" })],
+      },
+      {
+        type: "grid",
+        cards: compact([
+          heading(T.openPrs, "mdi:source-pull"),
+          custom("prs"),
+          heading(T.last48, "mdi:chart-timeline-variant"),
+          historyEntities.length && { type: "history-graph", hours_to_show: 48, entities: historyEntities },
+        ]),
+      },
+    ],
+  };
+
+  const projectsView = {
+    title: T.projects, path: "projects", icon: "mdi:folder-multiple-outline", type: "sections",
+    max_columns: 3,
+    sections: [
+      {
+        type: "grid", column_span: 3,
+        cards: [heading(T.projects, "mdi:folder-multiple-outline"), custom("projects")],
+      },
+    ],
+  };
+
+  const button = (key, name, color) =>
+    tile(key, name, color, { hide_state: true, ...half });
+
+  const systemView = {
+    title: T.system, path: "system", icon: "mdi:cog-outline", type: "sections", max_columns: 3,
+    sections: [
+      {
+        type: "grid",
+        cards: compact([
+          heading(T.connection, "mdi:lan-connect"),
+          tile("connected", T.connection, "green", half),
+          tile("server_version", T.version, "blue", half),
+          tile("token_expires", T.tokenExpires, "amber", half),
+          tile("database_size", T.database, "purple", half),
+          button("refresh", T.refresh, "indigo"),
+          button("reconnect", T.reconnect, "teal"),
+        ]),
+      },
+      { type: "grid", cards: [heading(T.providers, "mdi:server-network"), custom("providers")] },
+      {
+        type: "grid",
+        cards: compact([
+          heading(T.machine, "mdi:desktop-tower-monitor"),
+          tile("cpu", T.cpu, "amber", trend(24)),
+          tile("memory_used", T.memory, "deep-orange", trend(24)),
+          tasksVisible && heading(T.schedule, "mdi:calendar-clock", {
+            heading_style: "subtitle", visibility: tasksVisible,
+          }),
+          tasksVisible && tile("scheduled_tasks", T.tasks, "blue", { ...half, visibility: tasksVisible }),
+          tasksVisible && tile("next_scheduled_run", T.next, "teal", { ...half, visibility: tasksVisible }),
+        ]),
+      },
+    ],
+  };
+
+  return {
+    title: config?.title || T.title,
+    views: [nowView, usageView, sessionsView, projectsView, systemView],
+  };
+}
+
+class T3DashboardStrategy extends HTMLElement {
+  static async generate(config, hass) {
+    return buildT3Dashboard(config, hass);
+  }
+}
+
+if (!customElements.get("ll-strategy-dashboard-t3code")) {
+  customElements.define("ll-strategy-dashboard-t3code", T3DashboardStrategy);
+}

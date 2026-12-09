@@ -51,11 +51,13 @@
           "project_devices": "Dispositivos por proyecto",
           "include_subagents": "Contar subagentes como sesiones",
           "usage": "Sensores de uso y coste",
-          "scan_interval": "Intervalo de sondeo de equipo, proveedores y uso"
+          "scan_interval": "Intervalo de sondeo de equipo, proveedores y uso",
+          "sidebar_panel": "Panel en la barra lateral"
         },
         "data_description": {
           "thread_entities": "Qué sesiones tienen su propio dispositivo con estado, interruptores y botones.",
-          "scan_interval": "Los contadores de sesiones llegan en tiempo real; esto solo afecta a los datos sondeados."
+          "scan_interval": "Los contadores de sesiones llegan en tiempo real; esto solo afecta a los datos sondeados.",
+          "sidebar_panel": "Añade a la barra lateral un panel «T3 Code» ya montado. Puedes editarlo (⋮ → Editar panel → Tomar el control) y tus cambios se conservan."
         }
       }
     }

@@ -25,6 +25,7 @@ from .const import (
     SCHEDULED_TASK_RUN_STATUSES,
     THREAD_STATUSES,
 )
+from .statistics import cost_statistic_id
 from .coordinator import T3CodeCoordinator, is_settled, is_subagent, needs_input, parse_time
 from .entity import (
     T3CodeEntity,
@@ -542,7 +543,8 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
                 "cache_hit_ratio",
                 "since",
             )
-        },
+        }
+        | {"statistic_id": cost_statistic_id(c.config_entry.title)},
     ),
     T3SensorDescription(
         key="cost_month_projected",

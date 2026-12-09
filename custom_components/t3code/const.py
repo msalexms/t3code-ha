@@ -18,6 +18,7 @@ CONF_THREAD_ENTITIES: Final = "thread_entities"
 CONF_PROJECT_DEVICES: Final = "project_devices"
 CONF_USAGE: Final = "usage"
 CONF_INCLUDE_SUBAGENTS: Final = "include_subagents"
+CONF_SIDEBAR_PANEL: Final = "sidebar_panel"
 
 THREAD_ENTITIES_NONE: Final = "none"
 THREAD_ENTITIES_PINNED: Final = "pinned"
@@ -35,6 +36,7 @@ DEFAULT_THREAD_ENTITIES: Final = THREAD_ENTITIES_PINNED
 DEFAULT_PROJECT_DEVICES: Final = True
 DEFAULT_USAGE: Final = True
 DEFAULT_INCLUDE_SUBAGENTS: Final = False
+DEFAULT_SIDEBAR_PANEL: Final = True
 
 CONFIG_REFRESH_INTERVAL: Final = timedelta(minutes=10)
 USAGE_REFRESH_INTERVAL: Final = timedelta(minutes=5)

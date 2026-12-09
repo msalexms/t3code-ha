@@ -142,11 +142,31 @@ entities:
   - t3code:t3_code_mi_pc_daily_cost
 ```
 
-## Panel de ejemplo
+## Panel «T3 Code» (automático)
 
-En [`examples/dashboard.yaml`](examples/dashboard.yaml) tienes un panel con cinco pestañas
-construido con tarjetas nativas de Home Assistant y 7 tarjetas personalizadas incluidas en
-la propia integración (`custom:t3code-*`):
+Al añadir la integración aparece en la barra lateral un panel **T3 Code** ya montado, con cinco
+pestañas. Se genera solo a partir de tus entidades (no hay prefijos que cambiar) y se adapta al idioma.
+
+- **Personalizarlo:** en el panel, ✏️ → *Tomar el control*. A partir de ahí es un panel normal y
+  tus cambios se guardan. Si borras su configuración, vuelve el panel generado.
+- **Quitarlo:** *Ajustes → Dispositivos y servicios → T3 Code → Configurar* → desactiva
+  *Panel en la barra lateral*. Si ya tienes un panel propio en `/t3-code`, no se toca.
+- **En otro panel:** el mismo contenido está disponible como *strategy*. Crea un panel nuevo,
+  abre el editor en bruto y pega:
+
+  ```yaml
+  strategy:
+    type: custom:t3code
+  ```
+
+- **Tarjetas sueltas:** en cualquier panel, *Añadir tarjeta* → busca «T3 Code». Funcionan sin
+  configuración; con varias instancias puedes fijar una con `device_id`.
+
+## Panel de ejemplo en YAML
+
+Si prefieres partir de YAML, en [`examples/dashboard.yaml`](examples/dashboard.yaml) tienes el
+mismo panel con cinco pestañas, construido con tarjetas nativas de Home Assistant y 7 tarjetas
+personalizadas incluidas en la propia integración (`custom:t3code-*`):
 
 - **Ahora**: qué está pasando en una frase («1 sesión trabajando»), tarjetas de cada sesión
   activa con proyecto, modelo, rama, temporizador en vivo, botón de parada y su objetivo,
@@ -267,6 +287,7 @@ response_variable: nueva
 - **Dispositivos por proyecto**: on/off.
 - **Contar subagentes como sesiones**: por defecto los subagentes solo cuentan en *Subagentes en ejecución*.
 - **Sensores de uso y coste**: on/off (requiere `diagnostics:read`).
+- **Panel en la barra lateral**: añade o quita el panel «T3 Code» generado automáticamente.
 - **Intervalo de sondeo** (CPU, memoria, proveedores, uso). Las sesiones van siempre en tiempo real.
 
 ## Cómo funciona

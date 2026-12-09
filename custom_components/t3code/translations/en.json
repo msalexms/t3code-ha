@@ -51,11 +51,13 @@
           "project_devices": "Per-project devices",
           "include_subagents": "Count subagents as sessions",
           "usage": "Usage and cost sensors",
-          "scan_interval": "Polling interval for host, providers and usage"
+          "scan_interval": "Polling interval for host, providers and usage",
+          "sidebar_panel": "Sidebar dashboard"
         },
         "data_description": {
           "thread_entities": "Which sessions get their own device with status, switches and buttons.",
-          "scan_interval": "Session counts are pushed live; this only affects polled data."
+          "scan_interval": "Session counts are pushed live; this only affects polled data.",
+          "sidebar_panel": "Adds a ready-made “T3 Code” dashboard to the sidebar. You can edit it (⋮ → Edit dashboard → Take control) and your changes are kept."
         }
       }
     }

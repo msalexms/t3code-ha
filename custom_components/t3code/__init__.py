@@ -13,10 +13,18 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import T3CodeAuthError, T3CodeClient, T3CodeError
-from .const import CONF_TOKEN, CONF_URL, CONF_VERIFY_SSL, DOMAIN
+from .const import (
+    CONF_SIDEBAR_PANEL,
+    CONF_TOKEN,
+    CONF_URL,
+    CONF_VERIFY_SSL,
+    DEFAULT_SIDEBAR_PANEL,
+    DOMAIN,
+)
 from .coordinator import T3CodeCoordinator
 from .entity import async_cleanup_devices
 from .frontend import async_register_frontend
+from .panel import async_register_panel, async_unregister_panel
 from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,6 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bo
 
     _cleanup()
     entry.async_on_unload(coordinator.async_add_listener(_cleanup))
+    if entry.options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL):
+        async_register_panel(hass, entry.entry_id)
     entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
     return True
 
@@ -88,5 +98,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> b
     """Unload a config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        async_unregister_panel(hass, entry.entry_id)
         await entry.runtime_data.async_stop()
     return unloaded

@@ -34,6 +34,7 @@ from .const import (
     CONF_INCLUDE_SUBAGENTS,
     CONF_PROJECT_DEVICES,
     CONF_SCAN_INTERVAL,
+    CONF_SIDEBAR_PANEL,
     CONF_THREAD_ENTITIES,
     CONF_TOKEN,
     CONF_URL,
@@ -42,6 +43,7 @@ from .const import (
     DEFAULT_INCLUDE_SUBAGENTS,
     DEFAULT_PROJECT_DEVICES,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_SIDEBAR_PANEL,
     DEFAULT_THREAD_ENTITIES,
     DEFAULT_USAGE,
     DOMAIN,
@@ -244,6 +246,10 @@ class T3CodeOptionsFlow(OptionsFlow):
                     ): BooleanSelector(),
                     vol.Required(
                         CONF_USAGE, default=options.get(CONF_USAGE, DEFAULT_USAGE)
+                    ): BooleanSelector(),
+                    vol.Required(
+                        CONF_SIDEBAR_PANEL,
+                        default=options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL),
                     ): BooleanSelector(),
                     vol.Required(
                         CONF_SCAN_INTERVAL,

@@ -481,4 +481,30 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   assert.strictEqual(inputBefore, inputAfter, "Projects search input node was replaced on hass update!");
 }
 
+{
+  // Dashboard strategy: generates all views, resolves real entity ids, no prefix needed.
+  const Strategy = registry.get("ll-strategy-dashboard-t3code");
+  assert(Strategy && typeof Strategy.generate === "function", "Missing dashboard strategy");
+  const hass = makeHass({ lang: "es" });
+  hass.states["sensor.t3_code_equipo_coste_este_mes"].attributes.statistic_id = "t3code:t3_code_equipo_daily_cost";
+  const dash = await Strategy.generate({ url_path: "t3-code" }, hass);
+  assert.deepEqual(dash.views.map((v) => v.path), ["now", "usage", "sessions", "projects", "system"]);
+  assert.equal(dash.views[0].title, "Ahora");
+  const json = JSON.stringify(dash);
+  assert(!json.includes("t3_code_equipo_sesiones_en_ejecucion") || json.includes('"entity":"sensor.t3_code_equipo_sesiones_en_ejecucion"'));
+  assert(json.includes("t3code:t3_code_equipo_daily_cost"), "statistic id not taken from attribute");
+  assert(json.includes('"device_id":"dev_hub_1"'), "custom cards should be pinned to the hub device");
+  for (const m of json.matchAll(/"entity":"([^"]+)"/g)) {
+    if (m[1].startsWith("t3code:")) continue;
+    assert(m[1] in hass.states, `strategy references missing entity ${m[1]}`);
+  }
+  for (const m of json.matchAll(/"type":"custom:([^"]+)"/g)) {
+    assert(registry.has(m[1]), `strategy uses unregistered card ${m[1]}`);
+  }
+  const en = await Strategy.generate({}, makeHass({ lang: "en" }));
+  assert.equal(en.views[1].title, "Usage");
+  const none = await Strategy.generate({}, { states: {}, entities: {}, language: "es" });
+  assert.equal(none.views.length, 1, "no hub should yield a single help view");
+}
+
 console.log("ALL_CARDS_JS_TESTS_PASSED");
