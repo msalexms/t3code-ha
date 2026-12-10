@@ -23,6 +23,9 @@ EXPECTED_TAGS = (
     "t3code-prs-card",
     "t3code-projects-card",
     "t3code-providers-card",
+    "t3code-tokens-card",
+    "t3code-summary-card",
+    "t3code-daily-chart-card",
 )
 
 

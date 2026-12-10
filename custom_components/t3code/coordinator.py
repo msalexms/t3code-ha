@@ -849,6 +849,10 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         """Today in the time zone the server groups usage by."""
         return dt_util.now(self._usage_tz or dt_util.get_default_time_zone()).date()
 
+    def usage_day(self) -> str:
+        """Today as the usage history labels it (the server's day)."""
+        return self._usage_today().isoformat()
+
     async def _refresh_usage(self) -> bool:
         """Read usage. Returns False when it should be retried."""
         tz_name = self.data.time_zone or str(self.hass.config.time_zone)
@@ -885,6 +889,10 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         history = month_summary
         if not self._cost_history_imported:
             history = await _summary((today - timedelta(days=COST_HISTORY_DAYS - 1)).isoformat())
+        elif today.day == 1:
+            # The last minutes of the previous month only show up after
+            # midnight; on the 1st keep rewriting yesterday too.
+            history = await _summary((today - timedelta(days=1)).isoformat())
         if history is not None and history is not month_summary:
             self._merge_history(summarize_usage(history))
         if self.data.usage_month:

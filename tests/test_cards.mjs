@@ -729,7 +729,8 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   for (const [tag, config, expect] of [
     ["t3code-daily-chart-card", {}, "$1.25"],
     ["t3code-summary-card", {}, "$1.25"],
-    ["t3code-tokens-card", {}, "tokens"],
+    // Month total: 1000 yesterday + 500 today, unless yesterday was last month.
+    ["t3code-tokens-card", {}, iso(yesterday).slice(0, 7) === iso(today).slice(0, 7) ? '"use-hero-num t3-num">1.5K<' : '"use-hero-num t3-num">500<'],
     ["t3code-summary-card", { metric: "tokens" }, "500"],
   ]) {
     const Card = registry.get(tag);
@@ -786,6 +787,120 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   assert(JSON.stringify(dash).includes('"device_id":"dev_hub_2"'), "entry_id not honoured");
   const dashA = await Strategy.generate({ entry_id: "entry_a" }, h);
   assert(JSON.stringify(dashA).includes('"device_id":"dev_hub_1"'), "entry_id A not honoured");
+}
+
+{
+  // Fixes from the v1.3.0 review.
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  // Saved "today" follows Home Assistant's time zone, not the browser's.
+  const dayIn = (tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const localDay = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  // UTC+14 or UTC-11: one of them is always on another day than the test machine.
+  const zone = dayIn("Pacific/Kiritimati") !== localDay ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
+  const haToday = dayIn(zone);
+  assert.notEqual(haToday, localDay);
+  const h = makeHass();
+  h.config = { time_zone: zone };
+  for (const [id, st] of Object.entries(h.states)) {
+    if (id.startsWith("sensor.t3_code_my_pc_")) h.states[id] = { ...st, state: "unavailable", attributes: {} };
+  }
+  h.callWS = async (msg) => {
+    if (msg.type === "recorder/list_statistic_ids") {
+      return [{ statistic_id: "t3code:tz_daily_cost", source: "t3code" }];
+    }
+    return { [msg.statistic_ids[0]]: [{ start: Date.now(), change: 7.77 }] };
+  };
+  const Summary = registry.get("t3code-summary-card");
+  const card = new Summary();
+  card.setConfig({ title: "tz", statistic_id: "t3code:tz_daily_cost" }); // its own cache entry
+  card.hass = h;
+  for (let i = 0; i < 5; i++) await flush();
+  const html = card.shadowRoot.innerHTML;
+  assert(html.includes("Today") && html.includes("$7.77"), `HA-zone today (${haToday}) not used`);
+
+  // A registered entity with no state yet counts as offline.
+  const starting = makeHass();
+  delete starting.states["sensor.t3_code_my_pc_cost_this_month"];
+  starting.callWS = async () => [];
+  starting.config = { time_zone: "UTC" };
+  const Chart = registry.get("t3code-daily-chart-card");
+  const chart = new Chart();
+  chart.setConfig({ title: "starting", days: 9 });
+  chart.hass = starting;
+  for (let i = 0; i < 5; i++) await flush();
+  assert(chart.shadowRoot.innerHTML.includes("T3 Code is offline"), "missing state not treated as offline");
+
+  // Two servers, one statistic: it may be the other server's, so it isn't used.
+  {
+    const two = makeHass();
+    two.config = { time_zone: "UTC" };
+    for (const [id, st] of Object.entries(two.states)) {
+      if (id.startsWith("sensor.t3_code_my_pc_")) two.states[id] = { ...st, state: "unavailable", attributes: {} };
+    }
+    two.entities["sensor.t3_code_laptop_running_sessions"] = {
+      entity_id: "sensor.t3_code_laptop_running_sessions", platform: "t3code", device_id: "dev_hub_2", translation_key: "running_sessions",
+    };
+    // The laptop is registered but has no state (never came up since HA started).
+    two.entities["sensor.t3_code_laptop_tokens_this_month"] = {
+      entity_id: "sensor.t3_code_laptop_tokens_this_month", platform: "t3code", device_id: "dev_hub_2", translation_key: "tokens_month",
+    };
+    two.devices = { dev_hub_1: { config_entries: ["entry_a"] }, dev_hub_2: { config_entries: ["entry_b"] } };
+    const asked = [];
+    two.callWS = async (msg) => {
+      asked.push(msg.type);
+      if (msg.type === "recorder/list_statistic_ids") {
+        // Only the other server (My PC) has a tokens statistic so far.
+        return [{ statistic_id: "t3code:t3_code_my_pc_daily_tokens", source: "t3code", name: "T3 Code My PC daily tokens" }];
+      }
+      if (msg.type === "config_entries/get") {
+        return [{ entry_id: "entry_a", title: "T3 Code My PC" }, { entry_id: "entry_b", title: "T3 Code Laptop" }];
+      }
+      return { "t3code:t3_code_my_pc_daily_tokens": [{ start: Date.now(), change: 999 }] };
+    };
+    const Tokens = registry.get("t3code-tokens-card");
+    const t = new Tokens();
+    t.setConfig({ device_id: "dev_hub_2", days: 8 });
+    t.hass = two;
+    for (let i = 0; i < 5; i++) await flush();
+    assert(t.shadowRoot.innerHTML.includes("T3 Code is offline"), "used another server's statistic");
+    assert(!asked.includes("recorder/statistics_during_period"));
+  }
+
+  // max_items keeps the provider with a problem (sorted before the cut).
+  {
+    const Providers = registry.get("t3code-providers-card");
+    const p = new Providers();
+    p.setConfig({ max_items: 1 });
+    p.hass = makeHass();
+    const html = p.shadowRoot.innerHTML;
+    assert(html.includes("GitHub Copilot") && !html.includes(">Claude<"), "max_items hid the warning provider");
+  }
+
+  // The online chart ends on the server's day (usage_day), and a junk value is ignored.
+  {
+    const Chart = registry.get("t3code-daily-chart-card");
+    for (const [usageDay, expectLast] of [["2026-03-15", "Mar 15"], ["not-a-day", null]]) {
+      const h = makeHass();
+      h.states["sensor.t3_code_my_pc_cost_this_month"].attributes = {
+        usage_day: usageDay,
+        cost_history: { "2026-03-14": 2, "2026-03-15": 3 },
+      };
+      const c = new Chart();
+      c.setConfig({ days: 7 });
+      c.hass = h;
+      const html = c.shadowRoot.innerHTML;
+      assert(html.includes("<svg"), `chart not drawn for usage_day=${usageDay}`);
+      if (expectLast) assert(html.includes(`<span>${expectLast}</span></div>`), "chart does not end on usage_day");
+    }
+  }
+
+  // A dashboard pinned to a removed server shows nothing instead of another server.
+  const Strategy = registry.get("ll-strategy-dashboard-t3code");
+  const gone = makeHass();
+  gone.devices = { dev_hub_1: { config_entries: ["entry_a"], via_device_id: null } };
+  const dash = await Strategy.generate({ entry_id: "entry_removed" }, gone);
+  assert(!JSON.stringify(dash).includes("dev_hub_1"), "removed entry fell back to another server");
+  assert(JSON.stringify(dash).includes("No T3 Code instance found"));
 }
 
 console.log("ALL_CARDS_JS_TESTS_PASSED");

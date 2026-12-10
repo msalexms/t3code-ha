@@ -47,20 +47,52 @@ def async_ensure_panel_url(hass: HomeAssistant, entry: ConfigEntry) -> str:
     """Return the entry's dashboard path, choosing and storing it the first time."""
     if url := entry.data.get(CONF_PANEL_URL):
         return url
+    # Paths of the other servers, and of any panel or dashboard already there.
     taken = {
         other.data.get(CONF_PANEL_URL)
         for other in hass.config_entries.async_entries(DOMAIN)
         if other.entry_id != entry.entry_id
-    }
-    url = PANEL_URL
-    if url in taken:
-        # "T3 Code Laptop" -> "t3-code-laptop", not "t3-code-t3-code-laptop".
-        name = slugify(entry.title).removeprefix("t3_code").strip("_").replace("_", "-")
-        url = f"{PANEL_URL}-{name}" if name else PANEL_URL
-        if url in taken or url == PANEL_URL:
-            url = f"{url}-{slugify(entry.entry_id)[-6:].replace('_', '-')}"
+    } | set(hass.data.get("frontend_panels", {}))
+    lovelace = _lovelace(hass)
+    if lovelace is not None:
+        taken |= set(lovelace.dashboards)
+    # "T3 Code Laptop" -> "t3-code-laptop", not "t3-code-t3-code-laptop".
+    name = slugify(entry.title).removeprefix("t3_code").strip("_").replace("_", "-")
+    suffix = slugify(entry.entry_id)[-6:].replace("_", "-")
+    candidates = [PANEL_URL]
+    if name:
+        candidates.append(f"{PANEL_URL}-{name}")
+    candidates.append(f"{PANEL_URL}-{name}-{suffix}" if name else f"{PANEL_URL}-{suffix}")
+    url = next((c for c in candidates if c not in taken), candidates[-1])
     hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_PANEL_URL: url})
     return url
+
+
+def _lovelace(hass: HomeAssistant) -> Any:
+    try:
+        from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+    except ImportError:
+        return None
+    return hass.data.get(LOVELACE_DATA)
+
+
+def _storage_id(entry: ConfigEntry, url_path: str) -> str:
+    # The first dashboard keeps its original storage key, so edits made before
+    # multi-server support are kept.
+    return f"{DOMAIN}_panel" if url_path == PANEL_URL else f"{DOMAIN}_panel_{entry.entry_id}"
+
+
+async def async_remove_panel_storage(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete a removed server's saved dashboard (it pins that server)."""
+    url_path = entry.data.get(CONF_PANEL_URL)
+    if not url_path:
+        return
+    from homeassistant.helpers.storage import Store  # noqa: PLC0415
+
+    try:
+        await Store(hass, 1, f"lovelace.{_storage_id(entry, url_path)}").async_remove()
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Could not delete the T3 Code dashboard config", exc_info=True)
 
 
 def _make_dashboard(hass: HomeAssistant, entry: ConfigEntry, url_path: str) -> Any:
@@ -73,17 +105,23 @@ def _make_dashboard(hass: HomeAssistant, entry: ConfigEntry, url_path: str) -> A
 
         async def _load(self) -> dict[str, Any]:
             data = await super()._load()
-            if data.get("config") is None:
+            config = data.get("config")
+            strategy = config.get("strategy") if isinstance(config, dict) else None
+            if config is None or (
+                # A saved dashboard pinned to a server that no longer exists
+                # (e.g. restored from a backup) would only say "not found".
+                isinstance(strategy, dict)
+                and strategy.get("type") == f"custom:{DOMAIN}"
+                and strategy.get("entry_id")
+                and hass.config_entries.async_get_entry(strategy["entry_id"]) is None
+            ):
                 data["config"] = dict(generated)
             return data
 
-    # The first dashboard keeps its original storage key, so edits made before
-    # multi-server support are kept.
-    storage_id = f"{DOMAIN}_panel" if url_path == PANEL_URL else f"{DOMAIN}_panel_{entry.entry_id}"
     return T3CodeDashboard(
         hass,
         {
-            "id": storage_id,
+            "id": _storage_id(entry, url_path),
             "url_path": url_path,
             "title": _title(entry, url_path),
             "icon": PANEL_ICON,
@@ -135,6 +173,33 @@ def async_register_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
             lovelace.dashboards.pop(url_path, None)
         return
     entries[entry.entry_id] = url_path
+
+
+@callback
+def async_update_panel_title(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Follow a rename of the entry in the sidebar."""
+    url_path = hass.data.get(DATA_PANEL_ENTRIES, {}).get(entry.entry_id)
+    panel = hass.data.get("frontend_panels", {}).get(url_path) if url_path else None
+    title = _title(entry, url_path) if url_path else None
+    if panel is None or getattr(panel, "sidebar_title", title) == title:
+        return
+    try:
+        frontend.async_register_built_in_panel(
+            hass,
+            "lovelace",
+            sidebar_title=title,
+            sidebar_icon=PANEL_ICON,
+            frontend_url_path=url_path,
+            config={"mode": "storage"},
+            require_admin=False,
+            update=True,
+        )
+        lovelace = _lovelace(hass)
+        dashboard = lovelace.dashboards.get(url_path) if lovelace is not None else None
+        if dashboard is not None:
+            dashboard.config["title"] = title
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Could not rename the T3 Code dashboard", exc_info=True)
 
 
 def async_unregister_panel(hass: HomeAssistant, entry_id: str) -> None:

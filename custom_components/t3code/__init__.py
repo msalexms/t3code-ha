@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 
 from .api import T3CodeAuthError, T3CodeClient, T3CodeError
@@ -24,7 +29,12 @@ from .const import (
 from .coordinator import T3CodeCoordinator
 from .entity import async_cleanup_devices
 from .frontend import async_register_frontend
-from .panel import async_register_panel, async_unregister_panel
+from .panel import (
+    async_register_panel,
+    async_remove_panel_storage,
+    async_unregister_panel,
+    async_update_panel_title,
+)
 from .services import async_setup_services
 from .statistics import async_ensure_statistic_id
 
@@ -47,6 +57,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the integration's services and frontend cards."""
     async_setup_services(hass)
     await async_register_frontend(hass)
+
+    @callback
+    def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        # The dashboard is added before connecting, so it must also go away
+        # when an entry that never finished setting up is disabled or has the
+        # option turned off (Home Assistant doesn't unload such entries).
+        if entry.domain != DOMAIN:
+            return
+        if (
+            change is ConfigEntryChange.REMOVED
+            or entry.disabled_by
+            or not entry.options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL)
+        ):
+            async_unregister_panel(hass, entry.entry_id)
+        else:
+            async_update_panel_title(hass, entry)
+
+    async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed)
     return True
 
 
@@ -54,6 +82,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bo
     """Set up T3 Code from a config entry."""
     await async_register_frontend(hass)
     async_ensure_statistic_id(hass, entry)
+    # Before connecting: with the server down the dashboard still opens and
+    # shows the saved statistics. A setup retry re-registers it (idempotent).
+    if entry.options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL):
+        async_register_panel(hass, entry)
+    else:
+        async_unregister_panel(hass, entry.entry_id)
     verify_ssl = entry.data.get(CONF_VERIFY_SSL, True)
     client = T3CodeClient(
         async_get_clientsession(hass, verify_ssl=verify_ssl),
@@ -88,8 +122,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bo
 
     _cleanup()
     entry.async_on_unload(coordinator.async_add_listener(_cleanup))
-    if entry.options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL):
-        async_register_panel(hass, entry)
     options_at_setup = dict(entry.options)
 
     async def _async_reload_on_options(hass: HomeAssistant, entry: T3CodeConfigEntry) -> None:
@@ -99,6 +131,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bo
 
     entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> None:
+    """Drop the removed server's dashboard, so a later server starts clean."""
+    async_unregister_panel(hass, entry.entry_id)
+    await async_remove_panel_storage(hass, entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bool:

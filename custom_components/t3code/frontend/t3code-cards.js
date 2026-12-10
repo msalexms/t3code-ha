@@ -396,7 +396,8 @@ function resolveHub(hass, config = {}) {
   const prefix = normalizePrefix(config.prefix);
 
   let deviceId = config.device_id || null;
-  // The sidebar dashboard of one server names its config entry.
+  // The sidebar dashboard of one server names its config entry. If that server
+  // is gone, show nothing rather than another server's data.
   if (!deviceId && config.entry_id) {
     for (const [id, device] of Object.entries(hass?.devices || {})) {
       if (device?.config_entries?.includes(config.entry_id) && !device.via_device_id) {
@@ -404,6 +405,7 @@ function resolveHub(hass, config = {}) {
         break;
       }
     }
+    if (!deviceId) return { deviceId: null, prefix, byKey: {}, providers: [] };
   }
   // A project or session device was picked: walk up to its T3 Code server.
   for (let i = 0; deviceId && i < 3; i++) {
@@ -641,6 +643,13 @@ const BASE_STYLES = `
 
   :host([compact]) .t3-empty {
     padding: 12px 8px;
+  }
+
+  /* Transparent stays flush with its container, compact or not. */
+  :host([appearance="transparent"][compact]) .t3-wrap,
+  :host([appearance="transparent"][compact]) .t3-card-title {
+    padding-left: 0;
+    padding-right: 0;
   }
 
   .t3-card-title {
@@ -1000,7 +1009,11 @@ class T3BaseCard extends HTMLElement {
   _isOffline(hub) {
     const key = this._primaryKey();
     if (!key) return false;
-    return getStateObj(this._hass, hub, key)?.state === "unavailable";
+    const stateObj = getStateObj(this._hass, hub, key);
+    if (stateObj) return stateObj.state === "unavailable";
+    // Registered but no state yet (Home Assistant still starting, setup retrying).
+    const entityId = hub.byKey[key];
+    return Boolean(entityId && this._hass?.entities?.[entityId]);
   }
 
   _renderOffline(_hub) {
@@ -3377,12 +3390,9 @@ class T3ProvidersCard extends T3BaseCard {
   _render(hub) {
     const lang = getLang(this._hass);
     const t = I18N[lang];
-    const states = this._cap(
-      hub.providers.map((eid) => this._hass?.states?.[eid]).filter(Boolean),
-      2
-    );
+    const all = hub.providers.map((eid) => this._hass?.states?.[eid]).filter(Boolean);
 
-    if (states.length === 0) {
+    if (all.length === 0) {
       this._ensureChrome(`
         <ha-card>
           <div class="t3-wrap">
@@ -3397,7 +3407,8 @@ class T3ProvidersCard extends T3BaseCard {
     }
 
     const order = { error: 0, warning: 1, ready: 2, disabled: 3 };
-    states.sort((a, b) => {
+    // Sort before cutting the list, so max_items never hides a failing provider.
+    all.sort((a, b) => {
       const oa = order[a.state] ?? 4;
       const ob = order[b.state] ?? 4;
       if (oa !== ob) return oa - ob;
@@ -3405,6 +3416,7 @@ class T3ProvidersCard extends T3BaseCard {
       const nb = b.attributes?.displayName || b.attributes?.friendly_name || b.entity_id;
       return String(na).localeCompare(String(nb));
     });
+    const states = this._cap(all, 2);
 
     const toneMap = {
       ready: "green",
@@ -3630,13 +3642,31 @@ function fmtDay(day, lang) {
   }
 }
 
-/** Continuous series for the last `days` days ending today (missing days are 0). */
-function dailySeries(byDay, days) {
+/** Today as YYYY-MM-DD in Home Assistant's time zone (the days the statistics use). */
+function todayKey(hass) {
+  const tz = hass?.config?.time_zone;
+  return tz ? dayInZone(Date.now(), tz) : isoDay(new Date());
+}
+
+/**
+ * The last day of saved statistics: the T3 server's "today", which can be a
+ * day off Home Assistant's when the two run in different time zones.
+ */
+function savedLastDay(byDay, hass) {
+  const today = todayKey(hass);
+  const newest = Object.keys(byDay || {}).sort().pop();
+  if (!newest) return today;
+  const gap = Math.abs(Date.parse(`${newest}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`));
+  return gap <= 86400000 ? newest : today;
+}
+
+/** Continuous series for the last `days` days ending `endDay` (missing days are 0). */
+function dailySeries(byDay, days, endDay) {
   const out = [];
-  const today = new Date();
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(String(endDay)) ? String(endDay) : isoDay(new Date());
+  const [y, m, d] = end.split("-").map(Number);
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-    const key = isoDay(d);
+    const key = new Date(Date.UTC(y, m - 1, d - i)).toISOString().slice(0, 10);
     out.push([key, Number((byDay || {})[key] || 0)]);
   }
   return out;
@@ -3648,13 +3678,14 @@ function barChartHtml(series, { fmt, lang, showAverage = true, title = "" }) {
   const n = series.length;
   const w = 10;
   const h = 100;
-  const todayKey = isoDay(new Date());
+  // The series ends today.
+  const lastDay = series[n - 1][0];
   // Average over every day shown (idle days count), like the daily average sensor.
   const avg = series.reduce((a, [, v]) => a + v, 0) / n;
   const bars = series
     .map(([day, v], i) => {
       const bh = max > 0 ? Math.max(v > 0 ? 1.5 : 0, (v / max) * h) : 0;
-      return `<rect class="bar${day === todayKey ? " today" : ""}" x="${i * w + 1.5}" y="${(h - bh).toFixed(2)}" width="${w - 3}" height="${bh.toFixed(2)}" rx="1.5"><title>${esc(fmtDay(day, lang))}: ${esc(fmt(v))}</title></rect>`;
+      return `<rect class="bar${day === lastDay ? " today" : ""}" x="${i * w + 1.5}" y="${(h - bh).toFixed(2)}" width="${w - 3}" height="${bh.toFixed(2)}" rx="1.5"><title>${esc(fmtDay(day, lang))}: ${esc(fmt(v))}</title></rect>`;
     })
     .join("");
   const avgLine =
@@ -3722,6 +3753,8 @@ const STAT_IDS_STORAGE = "t3code-statistic-ids";
 const STAT_IDS = {};
 const SAVED_DAILY = new Map();
 const SAVED_TTL_MS = 10 * 60 * 1000;
+const SAVED_RETRY_MS = 30 * 1000;
+const SAVED_TIMEOUT_MS = 20 * 1000;
 
 function storedStatIds() {
   try {
@@ -3751,27 +3784,49 @@ function rememberStatIds(hass, hub) {
   }
 }
 
-async function statisticIdFor(hass, hub, metric) {
-  const known = STAT_IDS[hub.deviceId]?.[metric] || storedStatIds()[hub.deviceId]?.[metric];
-  if (known) return known;
+/** Number of T3 Code servers Home Assistant knows (from the entity registry). */
+function hubCount(hass) {
+  const hubs = new Set();
+  for (const entry of Object.values(hass?.entities || {})) {
+    if (entry?.platform === CARD_PREFIX && entry.translation_key === "running_sessions" && entry.device_id) {
+      hubs.add(entry.device_id);
+    }
+  }
+  return hubs.size;
+}
+
+async function findStatisticId(hass, hub, metric) {
   const suffix = metric === "tokens" ? "_daily_tokens" : "_daily_cost";
   const list = await hass.callWS({ type: "recorder/list_statistic_ids", statistic_type: "sum" });
   const mine = (list || []).filter(
     (s) => s?.source === CARD_PREFIX && String(s.statistic_id || "").endsWith(suffix)
   );
-  if (mine.length === 1) return mine[0].statistic_id;
   if (!mine.length) return null;
-  // Several servers: the statistic is named "<entry title> daily cost|tokens".
+  // One server: its statistic is the only one.
+  if (hubCount(hass) <= 1 && mine.length === 1) return mine[0].statistic_id;
+  // Several servers: the statistic is named "<entry title> daily cost|tokens";
+  // only a title no other server shares identifies it.
   const entryId = hass.devices?.[hub.deviceId]?.config_entries?.[0];
   try {
-    const entries = await hass.callWS({ type: "config_entries/get", domain: CARD_PREFIX });
-    const title = (entries || []).find((e) => e.entry_id === entryId)?.title;
-    const hit = title && mine.find((s) => s.name === `${title} daily ${metric}`);
-    if (hit) return hit.statistic_id;
+    const entries = (await hass.callWS({ type: "config_entries/get", domain: CARD_PREFIX })) || [];
+    const title = entries.find((e) => e.entry_id === entryId)?.title;
+    if (!title || entries.filter((e) => e.title === title).length > 1) return null;
+    const hits = mine.filter((s) => s.name === `${title} daily ${metric}`);
+    if (hits.length === 1) return hits[0].statistic_id;
   } catch {
     /* Not allowed for this user; there is no safe guess. */
   }
   return null;
+}
+
+async function statisticIdFor(hass, hub, metric) {
+  const known = STAT_IDS[hub.deviceId]?.[metric] || storedStatIds()[hub.deviceId]?.[metric];
+  if (known) return known;
+  const found = await findStatisticId(hass, hub, metric);
+  // Remember it for the other cards (not in localStorage: only ids the
+  // sensors reported themselves are kept across reloads).
+  if (found) STAT_IDS[hub.deviceId] = { ...(STAT_IDS[hub.deviceId] || {}), [metric]: found };
+  return found;
 }
 
 function dayInZone(ms, timeZone) {
@@ -3792,7 +3847,8 @@ async function loadSavedDaily(hass, hub, metric, days, explicitId) {
   if (!id) return null;
   const now = new Date();
   // The chart range, and at least this month (for the month totals).
-  const start = new Date(now.getFullYear(), now.getMonth(), Math.min(1, now.getDate() - days + 1));
+  // One spare day covers a browser in another time zone than Home Assistant.
+  const start = new Date(now.getFullYear(), now.getMonth(), Math.min(1, now.getDate() - days + 1) - 1);
   const res = await hass.callWS({
     type: "recorder/statistics_during_period",
     start_time: start.toISOString(),
@@ -3819,18 +3875,27 @@ function savedDaily(card, hub, metric, days) {
   const explicitId = card._config?.statistic_id || "";
   const key = `${hub.deviceId}|${metric}|${days}|${explicitId}`;
   let entry = SAVED_DAILY.get(key);
-  if (!entry || (entry.done && Date.now() - entry.at > SAVED_TTL_MS)) {
-    entry = { at: Date.now(), done: false, byDay: null, waiters: new Set() };
+  const age = entry ? Date.now() - entry.at : 0;
+  if (!entry || (entry.done && age > (entry.failed ? SAVED_RETRY_MS : SAVED_TTL_MS))) {
+    entry = { at: Date.now(), done: false, failed: false, byDay: null, waiters: new Set() };
     SAVED_DAILY.set(key, entry);
     const current = entry;
-    loadSavedDaily(card._hass, hub, metric, days, explicitId)
+    // callWS has no timeout of its own; a busy recorder must not leave the
+    // card on "Loading" for good.
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), SAVED_TIMEOUT_MS);
+    });
+    Promise.race([loadSavedDaily(card._hass, hub, metric, days, explicitId), timeout])
       .then((byDay) => {
         current.byDay = byDay;
       })
       .catch(() => {
         current.byDay = null;
+        current.failed = true;
       })
       .finally(() => {
+        clearTimeout(timer);
         current.done = true;
         current.at = Date.now();
         const waiters = [...current.waiters];
@@ -3843,15 +3908,15 @@ function savedDaily(card, hub, metric, days) {
 }
 
 /** Month total, today and the daily average/forecast from saved per-day values. */
-function savedMonth(byDay) {
-  const now = new Date();
-  const month = isoDay(now).slice(0, 7);
+function savedMonth(byDay, today) {
+  const [y, m, d] = today.split("-").map(Number);
+  const month = today.slice(0, 7);
   const total = Object.entries(byDay || {})
     .filter(([day]) => day.startsWith(month))
     .reduce((acc, [, v]) => acc + v, 0);
-  const avg = total / Math.max(1, now.getDate());
-  const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  return { total, today: Number(byDay?.[isoDay(now)] || 0), avg, forecast: avg * monthDays };
+  const avg = total / Math.max(1, d);
+  const monthDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { total, today: Number(byDay?.[today] || 0), avg, forecast: avg * monthDays };
 }
 
 function savedBadgeHtml(ut) {
@@ -3871,6 +3936,13 @@ function renderSaved(card, hub, metric, days, build) {
   }
   if (!saved.byDay) {
     card._renderOfflineEmpty();
+    if (saved.failed && !card._savedRetry) {
+      // Nothing re-renders an offline card on its own: try again later.
+      card._savedRetry = setTimeout(() => {
+        card._savedRetry = null;
+        if (card.isConnected) card._maybeRender(true);
+      }, SAVED_RETRY_MS + 1000);
+    }
     return;
   }
   card._ensureChrome(build(saved.byDay));
@@ -3904,12 +3976,12 @@ class T3TokensCard extends T3BaseCard {
     const days = clampNumber(cfg.days, 7, 60, 30);
     const fmt = (v) => fmtCompact(v, lang);
     renderSaved(this, hub, "tokens", days, (byDay) => {
-      const month = savedMonth(byDay);
+      const month = savedMonth(byDay, savedLastDay(byDay, this._hass));
       const total = cfg.period === "today" ? month.today : month.total;
       const chart =
         cfg.show_chart !== false
           ? `<div class="use-section" style="--use-bar:${esc(safeCssColor(cfg.color) || "var(--t3-purple)")}">${barChartHtml(
-              dailySeries(byDay, days),
+              dailySeries(byDay, days, savedLastDay(byDay, this._hass)),
               { fmt, lang, title: `${ut.perDay} · ${ut.lastDays(days)}` }
             )}</div>`
           : "";
@@ -3988,7 +4060,7 @@ class T3TokensCard extends T3BaseCard {
       const days = clampNumber(cfg.days, 7, 60, 30);
       if (byDay && Object.keys(byDay).length) {
         const bar = esc(safeCssColor(cfg.color) || "var(--t3-purple)");
-        chart = `<div class="use-section" style="--use-bar:${bar}">${barChartHtml(dailySeries(byDay, days), {
+        chart = `<div class="use-section" style="--use-bar:${bar}">${barChartHtml(dailySeries(byDay, days, month.usage_day || todayKey(this._hass)), {
           fmt,
           lang,
           title: `${ut.perDay} · ${ut.lastDays(days)}`,
@@ -4064,7 +4136,7 @@ class T3SummaryCard extends T3BaseCard {
     const tokens = this._config.metric === "tokens";
     const fmt = (v) => (tokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
     renderSaved(this, hub, tokens ? "tokens" : "cost", 31, (byDay) => {
-      const m = savedMonth(byDay);
+      const m = savedMonth(byDay, savedLastDay(byDay, this._hass));
       return this._statsHtml(
         [
           [tokens ? ut.monthTokens : ut.spent, fmt(m.total), tokens ? "mdi:counter" : "mdi:cash-multiple", "tone-blue"],
@@ -4144,7 +4216,7 @@ class T3DailyChartCard extends T3BaseCard {
     const days = clampNumber(this._config.days, 7, 60, 30);
     const metric = this._config.metric === "tokens" ? "tokens" : "cost";
     renderSaved(this, hub, metric, days, (byDay) =>
-      this._chartHtml(byDay, savedBadgeHtml(usageText(this._hass)))
+      this._chartHtml(byDay, savedBadgeHtml(usageText(this._hass)), savedLastDay(byDay, this._hass))
     );
   }
 
@@ -4159,10 +4231,10 @@ class T3DailyChartCard extends T3BaseCard {
       this._ensureChrome(emptyCardHtml("mdi:chart-bar", ut.noData));
       return;
     }
-    this._ensureChrome(this._chartHtml(byDay));
+    this._ensureChrome(this._chartHtml(byDay, "", a.usage_day));
   }
 
-  _chartHtml(byDay, badge = "") {
+  _chartHtml(byDay, badge = "", endDay = null) {
     const lang = getLang(this._hass);
     const ut = usageText(this._hass);
     const cfg = this._config;
@@ -4174,7 +4246,7 @@ class T3DailyChartCard extends T3BaseCard {
     const color = userColor ? `--use-bar:${esc(userColor)};` : byTokens ? "--use-bar: var(--t3-purple);" : "";
     return `
       <ha-card><div class="t3-wrap" style="--use-chart-h:${height}px;${color}">${badge}
-        ${barChartHtml(dailySeries(byDay, days), {
+        ${barChartHtml(dailySeries(byDay, days, endDay || todayKey(this._hass)), {
           fmt,
           lang,
           showAverage: cfg.show_average !== false,

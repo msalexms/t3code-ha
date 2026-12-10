@@ -599,6 +599,7 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
         }
         | {
             "statistic_id": cost_statistic_id(c.config_entry),
+            "usage_day": c.usage_day(),
             "cost_history": {d: v["cost"] for d, v in c.data.daily_history.items()},
         },
     ),
@@ -643,6 +644,7 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
         }
         | {
             "statistic_id": tokens_statistic_id(c.config_entry),
+            "usage_day": c.usage_day(),
             "tokens_history": {d: v["tokens"] for d, v in c.data.daily_history.items()},
         },
     ),

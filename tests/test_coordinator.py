@@ -277,3 +277,64 @@ async def test_project_stats_match_a_filtered_count(hass):
         )
         assert coordinator.stats(pid) == expected
     assert coordinator.stats() == compute_stats(threads, include_subagents=False)
+
+
+# -------------------------------------------------------------------- usage
+
+
+class UsageClient(FakeClient):
+    """Answers server.getUsageSummary and records the requested days."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.since: list[str] = []
+        self.output_tokens = 10
+
+    async def async_call(self, tag: str, payload: Any = None, **kwargs: Any) -> Any:
+        if tag != "server.getUsageSummary":
+            return {}
+        self.since.append(payload["sinceDay"])
+        return {
+            "sinceDay": payload["sinceDay"],
+            "untilDay": payload["untilDay"],
+            "buckets": [
+                {
+                    "day": payload["untilDay"],
+                    "model": "m",
+                    "costUsd": 1.5,
+                    "totals": {"outputTokens": self.output_tokens},
+                }
+            ],
+        }
+
+
+async def test_usage_history_window_and_tokens_reimport(hass, freezer):
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-12-01 12:00:00+00:00")
+    client = UsageClient()
+    coordinator = _coordinator(hass, client)
+    with patch.object(coord_mod, "async_import_daily_cost", AsyncMock()) as imported:
+        assert await coordinator._refresh_usage()
+        # First poll: today, this month and the 60-day backfill.
+        assert "2026-10-03" in client.since
+        assert imported.await_count == 1
+
+        # On the 1st, later polls also rewrite yesterday (end of last month).
+        client.since.clear()
+        assert await coordinator._refresh_usage()
+        assert "2026-11-30" in client.since
+        assert imported.await_count == 2  # a new window (since yesterday)
+        assert await coordinator._refresh_usage()
+        assert imported.await_count == 2  # nothing changed
+
+        # Same cost, more tokens: the statistics are rewritten.
+        client.output_tokens = 20
+        assert await coordinator._refresh_usage()
+        assert imported.await_count == 3
+
+        # Mid-month only the month summary is used.
+        freezer.move_to("2026-12-15 12:00:00+00:00")
+        client.since.clear()
+        assert await coordinator._refresh_usage()
+        assert sorted(set(client.since)) == ["2026-12-01", "2026-12-15"]
+    assert coordinator.usage_day() == "2026-12-15"

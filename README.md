@@ -151,13 +151,16 @@ language.
 With **several T3 Code servers**, each one gets its own sidebar dashboard: the first keeps
 `/t3-code` and the others get `/t3-code-<name>` (e.g. `/t3-code-laptop`), titled after the
 integration entry. The path is fixed the first time, so a dashboard always shows the same server.
+The dashboard is there even while its server is offline (it shows the saved usage data), and it
+goes away when you remove the server.
 
 Ways to use it:
 
 - **Customize it:** open the dashboard, click ✏️ → *Take control*. From then on it's a regular
   dashboard and your changes are saved. If you delete its configuration, the generated one comes back.
 - **Remove it:** *Settings → Devices & services → T3 Code → Configure* and turn off
-  *Sidebar dashboard*. If you already have your own dashboard at `/t3-code`, it's left alone.
+  *Sidebar dashboard*. If you already have your own dashboard at `/t3-code`, it's left alone and
+  the T3 Code one goes to `/t3-code-<name>` instead.
 - **Use it in another dashboard:** the same content is available as a dashboard *strategy*.
   Create a new dashboard, open the raw configuration editor and paste:
 
@@ -204,7 +207,8 @@ the YAML. All options are optional. Every card accepts:
 - `compact`: `true` for tighter padding and smaller numbers.
 
 The list cards (needs attention, status, sessions, pull requests, projects, providers) also accept
-`max_items`: the most rows to show (all by default).
+`max_items`: the most rows to show in each list (all by default). The needs attention card applies
+it to requests and to failures separately; the providers card keeps the ones with problems first.
 
 | Card | Options (default first) |
 |---|---|
@@ -215,14 +219,19 @@ The list cards (needs attention, status, sessions, pull requests, projects, prov
 | Needs attention | `hide_when_empty`: `false` / `true` |
 | Sessions | `source`: `inbox` / `running` / `failed` |
 
-For example, a compact token card for today and a green 14-day token chart:
+For example, a compact token card for today:
 
 ```yaml
 type: custom:t3code-tokens-card
 title: Tokens today
 period: today
 show_chart: false
----
+compact: true
+```
+
+and a green 14-day token chart:
+
+```yaml
 type: custom:t3code-daily-chart-card
 title: Tokens per day
 metric: tokens
@@ -276,10 +285,16 @@ button_type: state
 entity: sensor.t3_code_my_pc_running_sessions
 name: T3 Code
 icon: mdi:robot-outline
+button_action:
+  tap_action:
+    action: navigate
+    navigation_path: "#t3code"
 tap_action:
   action: navigate
   navigation_path: "#t3code"
 ```
+
+(`button_action` is the tap on the button, `tap_action` the tap on its icon.)
 
 Any T3 Code sensor also works in a Bubble Card button or sub-button, e.g.
 `sensor.t3_code_my_pc_cost_today` or `sensor.t3_code_my_pc_pending_requests`.
@@ -421,8 +436,8 @@ If the connection drops, the integration reconnects with backoff and receives a 
 snapshot; status changes that happened while it was disconnected (including sessions that
 finished and were archived meanwhile) are fired as events once it's back. Until that
 snapshot arrives the entities stay *unavailable* instead of showing stale data, and the
-cards show *T3 Code is offline* (the usage cards show the saved daily statistics instead, see
-[Offline: saved data](#offline-saved-data)).
+cards show *T3 Code is offline* (the tokens, monthly summary and daily chart cards show the
+saved daily statistics instead, see [Offline: saved data](#offline-saved-data)).
 
 ## Troubleshooting
 
