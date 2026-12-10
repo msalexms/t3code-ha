@@ -4624,6 +4624,14 @@ const STRATEGY_TEXT = {
   },
 };
 
+/** True when Home Assistant is at least `major.minor` (unknown versions count as new). */
+function haAtLeast(hass, major, minor) {
+  const m = /^(\d+)\.(\d+)/.exec(String(hass?.config?.version || ""));
+  if (!m) return true;
+  const [maj, min] = [Number(m[1]), Number(m[2])];
+  return maj > major || (maj === major && min >= minor);
+}
+
 function buildT3Dashboard(config, hass) {
   const T = STRATEGY_TEXT[getLang(hass)];
   const hub = resolveHub(hass, config || {});
@@ -4646,10 +4654,12 @@ function buildT3Dashboard(config, hass) {
   const tile = (key, name, color, extra = {}) =>
     id(key) ? { type: "tile", entity: id(key), name, color, ...extra } : null;
   const half = { grid_options: { columns: 6 } };
-  const trend = (hours) => ({
-    features: [{ type: "trend-graph", hours_to_show: hours }],
-    features_position: "bottom",
-  });
+  // The tile trend graph exists from Home Assistant 2025.9; older versions
+  // would show an "Unknown type" error instead of the tile.
+  const trend = (hours) =>
+    haAtLeast(hass, 2025, 9)
+      ? { features: [{ type: "trend-graph", hours_to_show: hours }], features_position: "bottom" }
+      : {};
   const heading = (text, icon, extra = {}) => ({ type: "heading", heading: text, icon, ...extra });
   const compact = (cards) => cards.filter(Boolean);
   const basePath =

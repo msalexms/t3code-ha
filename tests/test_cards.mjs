@@ -894,6 +894,17 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
     }
   }
 
+  // The tile trend graph is only used where Home Assistant has it (2025.9+).
+  {
+    const Strategy = registry.get("ll-strategy-dashboard-t3code");
+    for (const [version, expected] of [["2025.2.5", false], ["2025.9.0", true], ["2026.2.3", true]]) {
+      const h = makeHass();
+      h.config = { version, time_zone: "UTC" };
+      const dash = JSON.stringify(await Strategy.generate({}, h));
+      assert.equal(dash.includes("trend-graph"), expected, `trend-graph on ${version}`);
+    }
+  }
+
   // A dashboard pinned to a removed server shows nothing instead of another server.
   const Strategy = registry.get("ll-strategy-dashboard-t3code");
   const gone = makeHass();

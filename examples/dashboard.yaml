@@ -3,6 +3,8 @@
 # 2. Settings -> Dashboards -> Add dashboard -> New dashboard from scratch -> ⋮ -> Raw configuration editor.
 # The custom cards (custom:t3code-*) ship with the integration and register themselves when Home Assistant starts.
 # Every list (sessions, projects, PRs, providers) is dynamic: no YAML changes are needed as items come and go.
+# The "trend-graph" tile features need Home Assistant 2025.9 or newer; on older versions delete those
+# "features" blocks (the generated sidebar dashboard leaves them out on its own).
 title: T3 Code
 views:
 - title: Now
