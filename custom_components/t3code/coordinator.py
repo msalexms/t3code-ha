@@ -23,7 +23,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import T3CodeAuthError, T3CodeClient, T3CodeError, scrub
-from .statistics import async_import_daily_cost
+from .statistics import async_import_daily_cost, bucket_tokens
 from .const import (
     ACTIVE_STATUSES,
     APPROVAL_KINDS,
@@ -890,13 +890,18 @@ class T3CodeCoordinator(DataUpdateCoordinator[T3CodeData]):
         if self.data.usage_month:
             self._merge_history(self.data.usage_month)
         if history is not None:
-            # Only rewrite the statistics when a day's cost actually changed.
+            # Only rewrite the statistics when a day's cost or tokens changed.
             signature = (
                 history.get("sinceDay"),
                 history.get("untilDay"),
                 tuple(
                     sorted(
-                        (str(b.get("day")), str(b.get("model")), str(b.get("costUsd")))
+                        (
+                            str(b.get("day")),
+                            str(b.get("model")),
+                            str(b.get("costUsd")),
+                            bucket_tokens(b),
+                        )
                         for b in history.get("buckets") or []
                     )
                 ),

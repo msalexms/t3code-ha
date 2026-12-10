@@ -1,6 +1,6 @@
-"""Daily cost as long-term statistics, so dashboards can chart it natively.
+"""Daily cost and tokens as long-term statistics, so dashboards can chart them.
 
-The usage summary gives one cost per day. Each day becomes an hourly row at
+The usage summary gives one cost and one token total per day. Each day becomes an hourly row at
 local midnight (``state`` = that day's cost, ``sum`` = running total), so a
 statistics graph with ``period: day`` and ``stat_types: change`` shows one bar
 per day. Re-importing a day overwrites its row, which keeps today's bar live.
@@ -56,6 +56,28 @@ def async_ensure_statistic_id(hass: HomeAssistant, entry: ConfigEntry) -> None:
     )
 
 
+def tokens_statistic_id(entry: ConfigEntry) -> str:
+    """Statistic id of the daily tokens, a sibling of the cost statistic."""
+    cost_id = cost_statistic_id(entry)
+    if cost_id.endswith("_daily_cost"):
+        return cost_id[: -len("_daily_cost")] + "_daily_tokens"
+    return f"{cost_id}_tokens"
+
+
+TOKEN_KEYS = (
+    "uncachedInputTokens",
+    "cachedInputTokens",
+    "cacheCreationTokens",
+    "outputTokens",
+)
+
+
+def bucket_tokens(bucket: dict[str, Any]) -> int:
+    """All the tokens of one usage bucket."""
+    totals = bucket.get("totals") or {}
+    return sum(int(totals.get(key) or 0) for key in TOKEN_KEYS)
+
+
 def _day_start(day: date, tz: Any) -> datetime:
     return datetime(day.year, day.month, day.day, tzinfo=tz)
 
@@ -65,9 +87,46 @@ async def async_import_daily_cost(
     entry: ConfigEntry,
     summary: dict[str, Any],
 ) -> None:
-    """Write one statistics row per day of the summary range."""
+    """Write one cost row and one tokens row per day of the summary range."""
     if "recorder" not in hass.config.components:
         return
+    try:
+        first = date.fromisoformat(summary["sinceDay"])
+        last = date.fromisoformat(summary["untilDay"])
+    except (KeyError, TypeError, ValueError):
+        return
+    cost: dict[str, float] = {}
+    tokens: dict[str, float] = {}
+    for bucket in summary.get("buckets") or []:
+        if day := bucket.get("day"):
+            cost[day] = cost.get(day, 0.0) + float(bucket.get("costUsd") or 0)
+            tokens[day] = tokens.get(day, 0.0) + bucket_tokens(bucket)
+    await _async_import_series(
+        hass, cost_statistic_id(entry), f"{entry.title} daily cost", "USD", first, last, cost, 4
+    )
+    await _async_import_series(
+        hass,
+        tokens_statistic_id(entry),
+        f"{entry.title} daily tokens",
+        "tokens",
+        first,
+        last,
+        tokens,
+        0,
+    )
+
+
+async def _async_import_series(
+    hass: HomeAssistant,
+    statistic_id: str,
+    name: str,
+    unit: str,
+    first: date,
+    last: date,
+    by_day: dict[str, float],
+    digits: int,
+) -> None:
+    """Write one row per day of ``first``..``last`` for a summed statistic."""
     # Imported lazily: the recorder is optional for this integration.
     from homeassistant.components.recorder import get_instance  # noqa: PLC0415
     from homeassistant.components.recorder.models import (  # noqa: PLC0415
@@ -80,20 +139,9 @@ async def async_import_daily_cost(
         statistics_during_period,
     )
 
-    try:
-        first = date.fromisoformat(summary["sinceDay"])
-        last = date.fromisoformat(summary["untilDay"])
-    except (KeyError, TypeError, ValueError):
-        return
     # Rows go at midnight in Home Assistant's time zone: that is how the
     # statistics graph groups days.
     tz = dt_util.get_default_time_zone()
-    by_day: dict[str, float] = {}
-    for bucket in summary.get("buckets") or []:
-        if day := bucket.get("day"):
-            by_day[day] = by_day.get(day, 0.0) + float(bucket.get("costUsd") or 0)
-
-    statistic_id = cost_statistic_id(entry)
     start = _day_start(first, tz)
     instance = get_instance(hass)
     # Continue the running total from the last row before this range.
@@ -126,19 +174,19 @@ async def async_import_daily_cost(
     stats: list[StatisticData] = []
     day = first
     while day <= last:
-        cost = round(by_day.get(day.isoformat(), 0.0), 4)
-        total += cost
-        stats.append(StatisticData(start=_day_start(day, tz), state=cost, sum=round(total, 4)))
+        value = round(by_day.get(day.isoformat(), 0.0), digits)
+        total += value
+        stats.append(StatisticData(start=_day_start(day, tz), state=value, sum=round(total, digits)))
         day += timedelta(days=1)
 
     metadata: dict[str, Any] = {
         "has_mean": False,
         "has_sum": True,
-        "name": f"{entry.title} daily cost",
+        "name": name,
         "source": DOMAIN,
         "statistic_id": statistic_id,
         "unit_class": None,
-        "unit_of_measurement": "USD",
+        "unit_of_measurement": unit,
     }
     try:
         from homeassistant.components.recorder.models import (  # noqa: PLC0415
@@ -152,4 +200,4 @@ async def async_import_daily_cost(
     if "unit_class" not in StatisticMetaData.__annotations__:  # older Home Assistant
         metadata.pop("unit_class")
     async_add_external_statistics(hass, StatisticMetaData(**metadata), stats)
-    _LOGGER.debug("Imported %s daily cost rows into %s", len(stats), statistic_id)
+    _LOGGER.debug("Imported %s daily rows into %s", len(stats), statistic_id)

@@ -17,6 +17,7 @@ from custom_components.t3code.statistics import (
     async_ensure_statistic_id,
     async_import_daily_cost,
     cost_statistic_id,
+    tokens_statistic_id,
 )
 
 TITLE = "T3 Code Mi-PC"
@@ -34,13 +35,13 @@ def b(day, cost):
     return {"day": day, "costUsd": cost}
 
 
-async def _rows(hass):
+async def _rows(hass, sid=SID):
     res = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
         hass,
         datetime(2026, 10, 1, tzinfo=TZ),
         None,
-        {SID},
+        {sid},
         "day",
         None,
         {"state", "sum", "change"},
@@ -51,7 +52,7 @@ async def _rows(hass):
             round(r["change"], 2),
             round(r["sum"], 2),
         )
-        for r in res.get(SID, [])
+        for r in res.get(sid, [])
     ]
 
 
@@ -133,3 +134,29 @@ async def test_running_total_survives_a_long_gap(hass):
     )
     await async_wait_recording_done(hass)
     assert (await _rows(hass))[-1] == ("2026-11-29", 1.0, 5.0)
+
+
+async def test_daily_tokens_statistic(hass):
+    entry = _entry(hass)
+    await hass.config.async_set_time_zone("Europe/Madrid")
+    tid = tokens_statistic_id(entry)
+    assert tid == "t3code:t3_code_mi_pc_daily_tokens"
+    tokens = {"uncachedInputTokens": 100, "cachedInputTokens": 50, "outputTokens": 25}
+    await async_import_daily_cost(
+        hass,
+        entry,
+        {
+            "sinceDay": "2026-11-30",
+            "untilDay": "2026-12-01",
+            "buckets": [
+                {"day": "2026-11-30", "costUsd": 1, "totals": tokens},
+                {"day": "2026-11-30", "costUsd": 1, "totals": {"cacheCreationTokens": 5}},
+            ],
+        },
+    )
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, tid) == [
+        ("2026-11-30", 180.0, 180.0),
+        ("2026-12-01", 0.0, 180.0),
+    ]
+    assert (await _rows(hass))[0] == ("2026-11-30", 2.0, 2.0)

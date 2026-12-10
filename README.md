@@ -148,6 +148,10 @@ language.
 - **Projects:** a searchable table with activity filters, proportional bars and live status.
 - **System:** connection, provider health with detailed warnings, the host machine and scheduled tasks.
 
+With **several T3 Code servers**, each one gets its own sidebar dashboard: the first keeps
+`/t3-code` and the others get `/t3-code-<name>` (e.g. `/t3-code-laptop`), titled after the
+integration entry. The path is fixed the first time, so a dashboard always shows the same server.
+
 Ways to use it:
 
 - **Customize it:** open the dashboard, click ✏️ → *Take control*. From then on it's a regular
@@ -160,6 +164,8 @@ Ways to use it:
   ```yaml
   strategy:
     type: custom:t3code
+    # Optional, with several servers: pin one (a T3 Code device ID).
+    # device_id: 0123456789abcdef
   ```
 
 - **Individual cards:** every block of the dashboard is also a standalone card. In any dashboard,
@@ -193,10 +199,16 @@ the YAML. All options are optional. Every card accepts:
 
 - `title`: a heading at the top of the card.
 - `device_id`: which T3 Code server to show (only needed with more than one).
+- `appearance`: `card` (default), `flat` (no shadow or border) or `transparent` (no background
+  either, for pop-ups, stacks and cards that draw their own frame).
+- `compact`: `true` for tighter padding and smaller numbers.
+
+The list cards (needs attention, status, sessions, pull requests, projects, providers) also accept
+`max_items`: the most rows to show (all by default).
 
 | Card | Options (default first) |
 |---|---|
-| Tokens | `period`: `month` / `today` · `show_split`, `show_chart`, `show_models`: `true` / `false` · `days`: `30` (7–60) · `max_models`: `5` |
+| Tokens | `period`: `month` / `today` · `show_split`, `show_chart`, `show_models`: `true` / `false` · `days`: `30` (7–60) · `max_models`: `5` · `color`: any CSS color for the chart |
 | Monthly summary | `metric`: `cost` / `tokens` |
 | Daily chart | `metric`: `cost` / `tokens` · `days`: `30` (7–60) · `show_average`: `true` / `false` · `height`: `140` (80–400 px) · `color`: any CSS color |
 | Breakdown (usage) | `period`: `month` / `today` · `metric`: `cost` / `tokens` · `show_models`, `show_providers`, `show_cache`: `true` / `false` · `max_models`: `5` |
@@ -218,20 +230,75 @@ days: 14
 color: "#22c55e"
 ```
 
+### Offline: saved data
+
+When the T3 Code server is offline, the tokens, monthly summary and daily chart cards don't go
+empty: they read the daily cost and token statistics Home Assistant keeps in its database and
+show them with an *Offline · saved data* badge (month total, forecast, daily average, today and
+the per-day chart). Details that aren't stored per day, such as the split by model, come back when
+the server does. The other cards show *T3 Code is offline*.
+
+The cards find the statistics on their own. If you renamed things and they can't, set
+`statistic_id` on the card (see [Daily charts](#daily-cost-and-token-charts)).
+
+### Bubble Card and other pop-ups
+
+The cards work inside [Bubble Card](https://github.com/Clooos/Bubble-Card) pop-ups, vertical stacks
+and other container cards. Use `appearance: transparent` so they blend with the pop-up background.
+For example, a pop-up with the T3 Code essentials (the pop-up card goes first in a vertical
+stack, followed by its content):
+
+```yaml
+type: vertical-stack
+cards:
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: "#t3code"
+    name: T3 Code
+    icon: mdi:robot-outline
+  - type: custom:t3code-attention-card
+    appearance: transparent
+    hide_when_empty: true
+  - type: custom:t3code-status-card
+    appearance: transparent
+    max_items: 3
+  - type: custom:t3code-summary-card
+    appearance: transparent
+    compact: true
+```
+
+and, anywhere on the dashboard, a button that opens it and shows how many sessions are running:
+
+```yaml
+type: custom:bubble-card
+card_type: button
+button_type: state
+entity: sensor.t3_code_my_pc_running_sessions
+name: T3 Code
+icon: mdi:robot-outline
+tap_action:
+  action: navigate
+  navigation_path: "#t3code"
+```
+
+Any T3 Code sensor also works in a Bubble Card button or sub-button, e.g.
+`sensor.t3_code_my_pc_cost_today` or `sensor.t3_code_my_pc_pending_requests`.
+
 ### YAML example
 
 If you'd rather start from YAML, [`examples/dashboard.yaml`](examples/dashboard.yaml) contains
 the same dashboard built from native Home Assistant cards and the cards above. Replace
 `t3_code_my_pc` with your entity prefix and paste it into the raw configuration editor.
 
-## Daily cost charts
+## Daily cost and token charts
 
-The integration stores each day's cost as a long-term statistic
-(`t3code:<prefix>_daily_cost`, e.g. `t3code:t3_code_my_pc_daily_cost`) and backfills the
-last 60 days on startup, so you can use the native *Statistics graph* card. The exact ID is
-in the `statistic_id` attribute of the *Cost this month* sensor. It is fixed when the
-integration is set up, so renaming the integration later keeps the same history; a second
-server with the same name gets its own ID.
+The integration stores each day's cost and tokens as long-term statistics
+(`t3code:<prefix>_daily_cost` and `t3code:<prefix>_daily_tokens`, e.g.
+`t3code:t3_code_my_pc_daily_cost`) and backfills the last 60 days on startup. They stay in Home
+Assistant's database, so the history survives the server being offline, and you can use the native
+*Statistics graph* card. The exact IDs are in the `statistic_id` attribute of the *Cost this month*
+and *Tokens this month* sensors. They are fixed when the integration is set up, so renaming the
+integration later keeps the same history; a second server with the same name gets its own IDs.
 
 ```yaml
 type: statistics-graph
@@ -354,7 +421,8 @@ If the connection drops, the integration reconnects with backoff and receives a 
 snapshot; status changes that happened while it was disconnected (including sessions that
 finished and were archived meanwhile) are fired as events once it's back. Until that
 snapshot arrives the entities stay *unavailable* instead of showing stale data, and the
-cards show *T3 Code is offline*.
+cards show *T3 Code is offline* (the usage cards show the saved daily statistics instead, see
+[Offline: saved data](#offline-saved-data)).
 
 ## Troubleshooting
 

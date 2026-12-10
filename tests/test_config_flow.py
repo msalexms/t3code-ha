@@ -30,6 +30,8 @@ async def test_reconfigure_blank_token_keeps_current(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"url": "192.168.1.20:3773", "verify_ssl": True}
         )
+        # Let the reload run while async_setup_entry is still patched.
+        await hass.async_block_till_done()
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     assert entry.data["url"] == "http://192.168.1.20:3773"
@@ -48,6 +50,8 @@ async def test_reauth_keeps_url_and_allows_changing_it(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"url": "http://192.168.1.10:3773", "token": "new-token"}
         )
+        # Let the reload run while async_setup_entry is still patched.
+        await hass.async_block_till_done()
     assert result["reason"] == "reauth_successful"
     assert entry.data["url"] == "http://192.168.1.10:3773"
     assert entry.data["token"] == "new-token"
@@ -64,6 +68,8 @@ async def test_reconfigure_to_another_server_is_refused(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"url": "192.168.1.99:3773", "token": "x", "verify_ssl": True}
         )
+        # Let the reload run while async_setup_entry is still patched.
+        await hass.async_block_till_done()
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "wrong_server"
     assert entry.data["url"] == "http://192.168.1.10:3773"
@@ -85,6 +91,8 @@ async def test_legacy_url_unique_id_is_upgraded(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"url": "192.168.1.20:3773", "verify_ssl": True}
         )
+        # Let the reload run while async_setup_entry is still patched.
+        await hass.async_block_till_done()
     assert result["reason"] == "reconfigure_successful"
     assert entry.unique_id == "env1"
     assert entry.data["url"] == "http://192.168.1.20:3773"
@@ -107,6 +115,8 @@ async def test_legacy_entry_cannot_take_another_entrys_server_id(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"url": "http://192.168.1.10:3773", "token": "new-token"}
         )
+        # Let the reload run while async_setup_entry is still patched.
+        await hass.async_block_till_done()
     assert result["reason"] == "server_in_use"
     assert legacy.unique_id == "http://192.168.1.10:3773"
 
@@ -127,6 +137,8 @@ async def test_adding_a_configured_server_updates_verify_ssl(hass):
             result["flow_id"],
             {"url": "https://t3.local", "token": "new-token", "verify_ssl": True},
         )
+        # Let the reload run while async_setup_entry is still patched.
+        await hass.async_block_till_done()
     assert result["reason"] == "already_configured"
     assert entry.data["verify_ssl"] is True
     assert entry.data["token"] == "new-token"

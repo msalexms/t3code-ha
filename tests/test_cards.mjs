@@ -149,6 +149,27 @@ globalThis.HTMLElement = class HTMLElement {
     this._children = [...(this._children || []), child];
     return child;
   }
+  setAttribute(k, v) {
+    (this._attrs ||= new Map()).set(k, String(v));
+  }
+  getAttribute(k) {
+    return this._attrs?.get(k) ?? null;
+  }
+  hasAttribute(k) {
+    return Boolean(this._attrs?.has(k));
+  }
+  removeAttribute(k) {
+    this._attrs?.delete(k);
+  }
+  toggleAttribute(k, force) {
+    const on = force === undefined ? !this.hasAttribute(k) : Boolean(force);
+    if (on) this.setAttribute(k, "");
+    else this.removeAttribute(k);
+    return on;
+  }
+  get isConnected() {
+    return true;
+  }
 };
 
 globalThis.CustomEvent = class CustomEvent {
@@ -669,6 +690,102 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
     card.hass = h;
     assert.equal(card.shadowRoot.innerHTML.includes('data-action="stop"'), canOp, `can_operate=${canOp} not honoured`);
   }
+}
+
+{
+  // Usage cards fall back to the statistics Home Assistant saved while offline.
+  const today = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const offline = makeHass();
+  offline.config = { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  for (const [id, st] of Object.entries(offline.states)) {
+    if (id.startsWith("sensor.t3_code_my_pc_")) offline.states[id] = { ...st, state: "unavailable", attributes: {} };
+  }
+  const ws = [];
+  offline.callWS = async (msg) => {
+    ws.push(msg);
+    if (msg.type === "recorder/list_statistic_ids") {
+      return [
+        { statistic_id: "t3code:t3_code_my_pc_daily_cost", source: "t3code", name: "T3 Code My PC daily cost" },
+        { statistic_id: "t3code:t3_code_my_pc_daily_tokens", source: "t3code", name: "T3 Code My PC daily tokens" },
+        { statistic_id: "sensor.other", source: "recorder" },
+      ];
+    }
+    if (msg.type === "recorder/statistics_during_period") {
+      const id = msg.statistic_ids[0];
+      const tokens = id.endsWith("_tokens");
+      return {
+        [id]: [
+          { start: midnight(yesterday), change: tokens ? 1000 : 2.5 },
+          { start: midnight(today), change: tokens ? 500 : 1.25 },
+        ],
+      };
+    }
+    throw new Error(`unexpected ${msg.type}`);
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  for (const [tag, config, expect] of [
+    ["t3code-daily-chart-card", {}, "$1.25"],
+    ["t3code-summary-card", {}, "$1.25"],
+    ["t3code-tokens-card", {}, "tokens"],
+    ["t3code-summary-card", { metric: "tokens" }, "500"],
+  ]) {
+    const Card = registry.get(tag);
+    const card = new Card();
+    card.setConfig(config);
+    card.hass = offline;
+    assert(card.shadowRoot.innerHTML.includes("Loading saved data"), `${tag} shows no loading state`);
+    for (let i = 0; i < 5; i++) await flush();
+    const html = card.shadowRoot.innerHTML;
+    assert(html.includes("Offline · saved data"), `${tag} has no saved-data badge: ${html.slice(-400)}`);
+    assert(html.includes(expect), `${tag} misses ${expect}`);
+    assert(!html.includes("data-action"), `${tag} offers actions on saved data`);
+  }
+  assert(ws.some((m) => m.statistic_ids?.[0] === "t3code:t3_code_my_pc_daily_tokens"), "tokens statistic not read");
+  // Same-day cost appears in the month total too (yesterday may be last month).
+  const sameMonth = iso(yesterday).slice(0, 7) === iso(today).slice(0, 7);
+  const Summary = registry.get("t3code-summary-card");
+  const sum = new Summary();
+  sum.setConfig({});
+  sum.hass = offline;
+  assert(sum.shadowRoot.innerHTML.includes(sameMonth ? "$3.75" : "$1.25"), "saved month total is wrong");
+
+  // No statistics at all: the plain offline card.
+  const bare = { ...offline, callWS: async () => [] };
+  const Chart = registry.get("t3code-daily-chart-card");
+  const chart = new Chart();
+  chart.setConfig({ device_id: "dev_hub_1", days: 14 });
+  chart.hass = bare;
+  for (let i = 0; i < 5; i++) await flush();
+  assert(chart.shadowRoot.innerHTML.includes("T3 Code is offline"), "no-statistics fallback missing");
+
+  // Appearance, compact and max_items.
+  const Prs = registry.get("t3code-sessions-card");
+  const list = new Prs();
+  list.setConfig({ appearance: "transparent", compact: true, max_items: 1 });
+  list.hass = makeHass();
+  assert.equal(list.getAttribute("appearance"), "transparent");
+  assert(list.hasAttribute("compact"));
+  assert(list.shadowRoot.innerHTML.includes('data-thread-id="t1"'));
+  assert(!list.shadowRoot.innerHTML.includes('data-thread-id="t2"'), "max_items ignored");
+  list.setConfig({ appearance: "<bad>" });
+  assert.equal(list.getAttribute("appearance"), null, "unknown appearance kept");
+  assert(!list.hasAttribute("compact"));
+
+  // The strategy can be pinned to a config entry (one sidebar dashboard per server).
+  const Strategy = registry.get("ll-strategy-dashboard-t3code");
+  const h = makeHass();
+  h.devices = {
+    dev_hub_1: { config_entries: ["entry_a"], via_device_id: null },
+    dev_proj: { config_entries: ["entry_a"], via_device_id: "dev_hub_1" },
+    dev_hub_2: { config_entries: ["entry_b"], via_device_id: null },
+  };
+  const dash = await Strategy.generate({ entry_id: "entry_b" }, h);
+  assert(JSON.stringify(dash).includes('"device_id":"dev_hub_2"'), "entry_id not honoured");
+  const dashA = await Strategy.generate({ entry_id: "entry_a" }, h);
+  assert(JSON.stringify(dashA).includes('"device_id":"dev_hub_1"'), "entry_id A not honoured");
 }
 
 console.log("ALL_CARDS_JS_TESTS_PASSED");

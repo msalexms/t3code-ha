@@ -396,6 +396,15 @@ function resolveHub(hass, config = {}) {
   const prefix = normalizePrefix(config.prefix);
 
   let deviceId = config.device_id || null;
+  // The sidebar dashboard of one server names its config entry.
+  if (!deviceId && config.entry_id) {
+    for (const [id, device] of Object.entries(hass?.devices || {})) {
+      if (device?.config_entries?.includes(config.entry_id) && !device.via_device_id) {
+        deviceId = id;
+        break;
+      }
+    }
+  }
   // A project or session device was picked: walk up to its T3 Code server.
   for (let i = 0; deviceId && i < 3; i++) {
     const parent = hass?.devices?.[deviceId]?.via_device_id;
@@ -573,6 +582,8 @@ function iconForStatus(status) {
   }
 }
 
+const APPEARANCES = new Set(["card", "flat", "transparent"]);
+
 const BASE_STYLES = `
   :host {
     display: block;
@@ -597,6 +608,39 @@ const BASE_STYLES = `
 
   ha-card {
     overflow: hidden;
+  }
+
+  /* appearance: flat drops the frame, transparent also the background (for
+     Bubble Card pop-ups, stacks and other cards that draw their own frame). */
+  :host([appearance="flat"]) ha-card {
+    box-shadow: none;
+    border: none;
+  }
+
+  :host([appearance="transparent"]) ha-card {
+    background: none;
+    box-shadow: none;
+    border: none;
+    backdrop-filter: none;
+  }
+
+  :host([appearance="transparent"]) .t3-wrap,
+  :host([appearance="transparent"]) .t3-card-title {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  :host([compact]) .t3-wrap {
+    padding: 10px 12px;
+  }
+
+  :host([compact]) .t3-card-title {
+    padding: 10px 12px 0;
+    font-size: 16px;
+  }
+
+  :host([compact]) .t3-empty {
+    padding: 12px 8px;
   }
 
   .t3-card-title {
@@ -859,9 +903,15 @@ class T3BaseCard extends HTMLElement {
     return false;
   }
 
-  /** In the card picker, long lists are cut so the thumbnail stays compact. */
+  /**
+   * Cut long lists: to `max_items` when set, and in the card picker so the
+   * thumbnail stays compact.
+   */
   _cap(list, previewMax) {
-    return this._preview ? list.slice(0, previewMax) : list;
+    let out = this._preview ? list.slice(0, previewMax) : list;
+    const max = Number(this._config?.max_items);
+    if (Number.isFinite(max) && max > 0) out = out.slice(0, Math.floor(max));
+    return out;
   }
 
   static getStubConfig() {
@@ -884,7 +934,16 @@ class T3BaseCard extends HTMLElement {
     this._config = config || {};
     this._lastSig = null;
     this._hubCache = null;
+    this._applyAppearance();
     if (this._hass) this._maybeRender(true);
+  }
+
+  /** `appearance` (card / flat / transparent) and `compact` are host attributes. */
+  _applyAppearance() {
+    const appearance = APPEARANCES.has(this._config.appearance) ? this._config.appearance : "card";
+    if (appearance === "card") this.removeAttribute("appearance");
+    else this.setAttribute("appearance", appearance);
+    this.toggleAttribute("compact", this._config.compact === true);
   }
 
   set hass(hass) {
@@ -944,7 +1003,11 @@ class T3BaseCard extends HTMLElement {
     return getStateObj(this._hass, hub, key)?.state === "unavailable";
   }
 
-  _renderOffline() {
+  _renderOffline(_hub) {
+    this._renderOfflineEmpty();
+  }
+
+  _renderOfflineEmpty() {
     const t = I18N[getLang(this._hass)];
     this._shellBuilt = false;
     this._ensureChrome(`
@@ -982,7 +1045,7 @@ class T3BaseCard extends HTMLElement {
     if (!force && sig === this._lastSig) return;
     this._lastSig = sig;
     if (offline) {
-      this._renderOffline();
+      this._renderOffline(hub);
       return;
     }
     this._render(hub);
@@ -1775,6 +1838,10 @@ class T3UsageCard extends T3BaseCard {
 
   _tokensKey() {
     return this._config.period === "today" ? "tokens_today" : "tokens_month";
+  }
+
+  _primaryKey() {
+    return this._costKey();
   }
 
   _signature(hub) {
@@ -3438,6 +3505,8 @@ const USAGE_TEXT = {
     noData: "No usage data yet",
     peak: "Peak",
     total: "Total",
+    saved: "Offline · saved data",
+    loadingSaved: "Loading saved data…",
   },
   es: {
     tokens: "tokens",
@@ -3463,6 +3532,8 @@ const USAGE_TEXT = {
     noData: "Aún no hay datos de uso",
     peak: "Máximo",
     total: "Total",
+    saved: "Sin conexión · datos guardados",
+    loadingSaved: "Cargando datos guardados…",
   },
 };
 
@@ -3523,6 +3594,14 @@ const USAGE_STYLES = `
   .use-stat-label { font-size: 12.5px; color: var(--secondary-text-color); white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
   .use-stat-value { font-size: 17px; font-weight: 700; color: var(--primary-text-color); white-space: nowrap; }
+  .use-saved { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 2px 8px;
+    border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--t3-amber);
+    background: color-mix(in srgb, var(--t3-amber) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--t3-amber) 26%, transparent); }
+  .use-saved ha-icon { --mdc-icon-size: 13px; }
+  :host([compact]) .use-hero-num { font-size: 24px; }
+  :host([compact]) .use-stat { padding: 8px 10px; gap: 10px; }
+  :host([compact]) .use-stats { gap: 8px; }
 `;
 
 function usageText(hass) {
@@ -3634,6 +3713,170 @@ function emptyCardHtml(icon, text) {
     </ha-card>`;
 }
 
+/* ----------------------------------------------------------------------------
+ * Saved data: while the server is offline the usage sensors are unavailable
+ * (and lose their attributes), so the usage cards read the daily statistics
+ * Home Assistant keeps in its database instead.
+ * -------------------------------------------------------------------------- */
+const STAT_IDS_STORAGE = "t3code-statistic-ids";
+const STAT_IDS = {};
+const SAVED_DAILY = new Map();
+const SAVED_TTL_MS = 10 * 60 * 1000;
+
+function storedStatIds() {
+  try {
+    return JSON.parse(localStorage.getItem(STAT_IDS_STORAGE) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remember the statistic ids the sensors expose while they are online. */
+function rememberStatIds(hass, hub) {
+  if (!hub?.deviceId) return;
+  const ids = {
+    cost: getStateObj(hass, hub, "cost_month")?.attributes?.statistic_id,
+    tokens: getStateObj(hass, hub, "tokens_month")?.attributes?.statistic_id,
+  };
+  const known = STAT_IDS[hub.deviceId] || {};
+  if ((!ids.cost || ids.cost === known.cost) && (!ids.tokens || ids.tokens === known.tokens)) return;
+  STAT_IDS[hub.deviceId] = { ...known, ...Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) };
+  try {
+    localStorage.setItem(
+      STAT_IDS_STORAGE,
+      JSON.stringify({ ...storedStatIds(), [hub.deviceId]: STAT_IDS[hub.deviceId] })
+    );
+  } catch {
+    /* Storage can be blocked; the ids are found again below. */
+  }
+}
+
+async function statisticIdFor(hass, hub, metric) {
+  const known = STAT_IDS[hub.deviceId]?.[metric] || storedStatIds()[hub.deviceId]?.[metric];
+  if (known) return known;
+  const suffix = metric === "tokens" ? "_daily_tokens" : "_daily_cost";
+  const list = await hass.callWS({ type: "recorder/list_statistic_ids", statistic_type: "sum" });
+  const mine = (list || []).filter(
+    (s) => s?.source === CARD_PREFIX && String(s.statistic_id || "").endsWith(suffix)
+  );
+  if (mine.length === 1) return mine[0].statistic_id;
+  if (!mine.length) return null;
+  // Several servers: the statistic is named "<entry title> daily cost|tokens".
+  const entryId = hass.devices?.[hub.deviceId]?.config_entries?.[0];
+  try {
+    const entries = await hass.callWS({ type: "config_entries/get", domain: CARD_PREFIX });
+    const title = (entries || []).find((e) => e.entry_id === entryId)?.title;
+    const hit = title && mine.find((s) => s.name === `${title} daily ${metric}`);
+    if (hit) return hit.statistic_id;
+  } catch {
+    /* Not allowed for this user; there is no safe guess. */
+  }
+  return null;
+}
+
+function dayInZone(ms, timeZone) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(ms));
+  } catch {
+    return isoDay(new Date(ms));
+  }
+}
+
+async function loadSavedDaily(hass, hub, metric, days, explicitId) {
+  const id = explicitId || (await statisticIdFor(hass, hub, metric));
+  if (!id) return null;
+  const now = new Date();
+  // The chart range, and at least this month (for the month totals).
+  const start = new Date(now.getFullYear(), now.getMonth(), Math.min(1, now.getDate() - days + 1));
+  const res = await hass.callWS({
+    type: "recorder/statistics_during_period",
+    start_time: start.toISOString(),
+    statistic_ids: [id],
+    period: "day",
+    types: ["change"],
+  });
+  const byDay = {};
+  for (const row of res?.[id] || []) {
+    const ms = typeof row.start === "number" ? row.start : Date.parse(row.start);
+    const value = Number(row.change);
+    if (Number.isFinite(ms) && Number.isFinite(value)) {
+      byDay[dayInZone(ms, hass.config?.time_zone)] = value;
+    }
+  }
+  return Object.keys(byDay).length ? byDay : null;
+}
+
+/**
+ * The saved per-day values of `metric`, shared by every card on the page.
+ * Returns `{ done, byDay }`; the card re-renders when a pending load ends.
+ */
+function savedDaily(card, hub, metric, days) {
+  const explicitId = card._config?.statistic_id || "";
+  const key = `${hub.deviceId}|${metric}|${days}|${explicitId}`;
+  let entry = SAVED_DAILY.get(key);
+  if (!entry || (entry.done && Date.now() - entry.at > SAVED_TTL_MS)) {
+    entry = { at: Date.now(), done: false, byDay: null, waiters: new Set() };
+    SAVED_DAILY.set(key, entry);
+    const current = entry;
+    loadSavedDaily(card._hass, hub, metric, days, explicitId)
+      .then((byDay) => {
+        current.byDay = byDay;
+      })
+      .catch(() => {
+        current.byDay = null;
+      })
+      .finally(() => {
+        current.done = true;
+        current.at = Date.now();
+        const waiters = [...current.waiters];
+        current.waiters.clear();
+        waiters.forEach((wake) => wake());
+      });
+  }
+  if (!entry.done) entry.waiters.add(() => card.isConnected && card._maybeRender(true));
+  return entry;
+}
+
+/** Month total, today and the daily average/forecast from saved per-day values. */
+function savedMonth(byDay) {
+  const now = new Date();
+  const month = isoDay(now).slice(0, 7);
+  const total = Object.entries(byDay || {})
+    .filter(([day]) => day.startsWith(month))
+    .reduce((acc, [, v]) => acc + v, 0);
+  const avg = total / Math.max(1, now.getDate());
+  const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return { total, today: Number(byDay?.[isoDay(now)] || 0), avg, forecast: avg * monthDays };
+}
+
+function savedBadgeHtml(ut) {
+  return `<div class="use-saved"><ha-icon icon="mdi:lan-disconnect"></ha-icon>${esc(ut.saved)}</div>`;
+}
+
+/**
+ * Shared offline path of the usage cards: render `build(byDay)` from the saved
+ * statistics, a loading note while they load, or the plain offline card.
+ */
+function renderSaved(card, hub, metric, days, build) {
+  const ut = usageText(card._hass);
+  const saved = savedDaily(card, hub, metric, days);
+  if (!saved.done) {
+    card._ensureChrome(emptyCardHtml("mdi:database-clock-outline", ut.loadingSaved));
+    return;
+  }
+  if (!saved.byDay) {
+    card._renderOfflineEmpty();
+    return;
+  }
+  card._ensureChrome(build(saved.byDay));
+  card._bindClicks(card.shadowRoot);
+}
+
 /* ============================================================================
  * 8. t3code-tokens-card
  * ========================================================================== */
@@ -3646,8 +3889,36 @@ class T3TokensCard extends T3BaseCard {
     return this._config.period === "today" ? "tokens_today" : "tokens_month";
   }
 
+  _primaryKey() {
+    return this._key();
+  }
+
   _signature(hub) {
     return entityStateSig(this._hass, hub, [this._key(), "tokens_month"]);
+  }
+
+  _renderOffline(hub) {
+    const lang = getLang(this._hass);
+    const ut = usageText(this._hass);
+    const cfg = this._config;
+    const days = clampNumber(cfg.days, 7, 60, 30);
+    const fmt = (v) => fmtCompact(v, lang);
+    renderSaved(this, hub, "tokens", days, (byDay) => {
+      const month = savedMonth(byDay);
+      const total = cfg.period === "today" ? month.today : month.total;
+      const chart =
+        cfg.show_chart !== false
+          ? `<div class="use-section" style="--use-bar:${esc(safeCssColor(cfg.color) || "var(--t3-purple)")}">${barChartHtml(
+              dailySeries(byDay, days),
+              { fmt, lang, title: `${ut.perDay} · ${ut.lastDays(days)}` }
+            )}</div>`
+          : "";
+      return `<ha-card><div class="t3-wrap">${savedBadgeHtml(ut)}
+        <div class="use-hero-block">
+          <div class="use-hero"><span class="use-hero-num t3-num">${esc(fmt(total))}</span><span class="use-hero-unit">${esc(ut.tokens)}</span></div>
+          <div class="use-hero-sub">${esc(cfg.period === "today" ? ut.today : ut.thisMonth)}</div>
+        </div>${chart}</div></ha-card>`;
+    });
   }
 
   _extraStyles() {
@@ -3658,6 +3929,7 @@ class T3TokensCard extends T3BaseCard {
     const lang = getLang(this._hass);
     const ut = usageText(this._hass);
     const cfg = this._config;
+    rememberStatIds(this._hass, hub);
     const obj = getStateObj(this._hass, hub, this._key());
     const total = numState(obj);
     if (total === null) {
@@ -3715,7 +3987,8 @@ class T3TokensCard extends T3BaseCard {
       const byDay = month.tokens_history || month.tokens_by_day;
       const days = clampNumber(cfg.days, 7, 60, 30);
       if (byDay && Object.keys(byDay).length) {
-        chart = `<div class="use-section" style="--use-bar: var(--t3-purple)">${barChartHtml(dailySeries(byDay, days), {
+        const bar = esc(safeCssColor(cfg.color) || "var(--t3-purple)");
+        chart = `<div class="use-section" style="--use-bar:${bar}">${barChartHtml(dailySeries(byDay, days), {
           fmt,
           lang,
           title: `${ut.perDay} · ${ut.lastDays(days)}`,
@@ -3755,6 +4028,10 @@ class T3SummaryCard extends T3BaseCard {
       : ["cost_month", "cost_month_projected", "cost_daily_average", "cost_today"];
   }
 
+  _primaryKey() {
+    return this._keys()[0];
+  }
+
   _signature(hub) {
     return entityStateSig(this._hass, hub, this._keys());
   }
@@ -3763,9 +4040,47 @@ class T3SummaryCard extends T3BaseCard {
     return USAGE_STYLES;
   }
 
+  _statsHtml(stats, badge = "") {
+    return `
+      <ha-card><div class="t3-wrap">${badge}<div class="use-stats">
+        ${stats
+          .map(
+            ([label, value, icon, tone, obj]) => `
+            <div class="use-stat"${obj ? ` data-action="more-info" data-entity-id="${esc(obj.entity_id || "")}"` : ' style="cursor:default"'}>
+              <div class="t3-icon-circle ${tone}"><ha-icon icon="${icon}"></ha-icon></div>
+              <div style="min-width:0">
+                <div class="use-stat-label">${esc(label)}</div>
+                <div class="use-stat-value t3-num">${esc(value)}</div>
+              </div>
+            </div>`
+          )
+          .join("")}
+      </div></div></ha-card>`;
+  }
+
+  _renderOffline(hub) {
+    const lang = getLang(this._hass);
+    const ut = usageText(this._hass);
+    const tokens = this._config.metric === "tokens";
+    const fmt = (v) => (tokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
+    renderSaved(this, hub, tokens ? "tokens" : "cost", 31, (byDay) => {
+      const m = savedMonth(byDay);
+      return this._statsHtml(
+        [
+          [tokens ? ut.monthTokens : ut.spent, fmt(m.total), tokens ? "mdi:counter" : "mdi:cash-multiple", "tone-blue"],
+          [ut.forecast, fmt(m.forecast), "mdi:trending-up", "tone-amber"],
+          [ut.dailyAvg, fmt(m.avg), "mdi:calendar-blank", "tone-teal"],
+          [ut.todayLabel, fmt(m.today), "mdi:calendar-today", "tone-green"],
+        ],
+        savedBadgeHtml(ut)
+      );
+    });
+  }
+
   _render(hub) {
     const lang = getLang(this._hass);
     const ut = usageText(this._hass);
+    rememberStatIds(this._hass, hub);
     const get = (k) => getStateObj(this._hass, hub, k);
     let stats;
     if (this._config.metric === "tokens") {
@@ -3796,21 +4111,7 @@ class T3SummaryCard extends T3BaseCard {
       this._ensureChrome(emptyCardHtml("mdi:cash-multiple", ut.noData));
       return;
     }
-    this._ensureChrome(`
-      <ha-card><div class="t3-wrap"><div class="use-stats">
-        ${stats
-          .map(
-            ([label, value, icon, tone, obj]) => `
-            <div class="use-stat" data-action="more-info" data-entity-id="${esc(obj?.entity_id || "")}">
-              <div class="t3-icon-circle ${tone}"><ha-icon icon="${icon}"></ha-icon></div>
-              <div style="min-width:0">
-                <div class="use-stat-label">${esc(label)}</div>
-                <div class="use-stat-value t3-num">${esc(value)}</div>
-              </div>
-            </div>`
-          )
-          .join("")}
-      </div></div></ha-card>`);
+    this._ensureChrome(this._statsHtml(stats));
     this._bindClicks(this.shadowRoot);
   }
 }
@@ -3827,6 +4128,10 @@ class T3DailyChartCard extends T3BaseCard {
     return this._config.metric === "tokens" ? "tokens_month" : "cost_month";
   }
 
+  _primaryKey() {
+    return this._key();
+  }
+
   _signature(hub) {
     return entityStateSig(this._hass, hub, [this._key()]);
   }
@@ -3835,10 +4140,18 @@ class T3DailyChartCard extends T3BaseCard {
     return USAGE_STYLES;
   }
 
+  _renderOffline(hub) {
+    const days = clampNumber(this._config.days, 7, 60, 30);
+    const metric = this._config.metric === "tokens" ? "tokens" : "cost";
+    renderSaved(this, hub, metric, days, (byDay) =>
+      this._chartHtml(byDay, savedBadgeHtml(usageText(this._hass)))
+    );
+  }
+
   _render(hub) {
-    const lang = getLang(this._hass);
     const ut = usageText(this._hass);
     const cfg = this._config;
+    rememberStatIds(this._hass, hub);
     const byTokens = cfg.metric === "tokens";
     const a = getStateObj(this._hass, hub, this._key())?.attributes || {};
     const byDay = byTokens ? a.tokens_history || a.tokens_by_day : a.cost_history || a.cost_by_day;
@@ -3846,20 +4159,28 @@ class T3DailyChartCard extends T3BaseCard {
       this._ensureChrome(emptyCardHtml("mdi:chart-bar", ut.noData));
       return;
     }
+    this._ensureChrome(this._chartHtml(byDay));
+  }
+
+  _chartHtml(byDay, badge = "") {
+    const lang = getLang(this._hass);
+    const ut = usageText(this._hass);
+    const cfg = this._config;
+    const byTokens = cfg.metric === "tokens";
     const days = clampNumber(cfg.days, 7, 60, 30);
     const fmt = (v) => (byTokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
     const height = clampNumber(cfg.height, 80, 400, 140);
     const userColor = safeCssColor(cfg.color);
     const color = userColor ? `--use-bar:${esc(userColor)};` : byTokens ? "--use-bar: var(--t3-purple);" : "";
-    this._ensureChrome(`
-      <ha-card><div class="t3-wrap" style="--use-chart-h:${height}px;${color}">
+    return `
+      <ha-card><div class="t3-wrap" style="--use-chart-h:${height}px;${color}">${badge}
         ${barChartHtml(dailySeries(byDay, days), {
           fmt,
           lang,
           showAverage: cfg.show_average !== false,
           title: ut.lastDays(days),
         })}
-      </div></ha-card>`);
+      </div></ha-card>`;
   }
 }
 
@@ -3883,12 +4204,17 @@ const EDITOR_LABELS = {
   color: "Bar color",
   hide_when_empty: "Hide when there's nothing pending",
   source: "Sessions to list",
+  appearance: "Style",
+  compact: "Compact",
+  max_items: "Maximum rows",
 };
 
 const EDITOR_HELPERS = {
   title: "Optional heading shown at the top of the card.",
   device_id: "Only needed if you have more than one T3 Code server.",
   color: "Any CSS color, e.g. #22c55e or var(--accent-color).",
+  appearance: "Flat drops the shadow and border; transparent also the background (good inside Bubble Card pop-ups and stacks).",
+  max_items: "Leave empty to show every row.",
 };
 
 const F = {
@@ -3905,27 +4231,68 @@ const F = {
   maxModels: { name: "max_models", selector: { number: { min: 1, max: 15, mode: "box" } } },
   days: { name: "days", selector: { number: { min: 7, max: 60, mode: "slider" } } },
   bool: (name) => ({ name, selector: { boolean: {} } }),
+  maxItems: { name: "max_items", selector: { number: { min: 1, max: 50, mode: "box" } } },
+  color: { name: "color", selector: { text: {} } },
 };
 
-function editorForm(fields) {
+const LIST_CARDS = new Set([
+  "T3AttentionCard",
+  "T3StatusCard",
+  "T3SessionsCard",
+  "T3PrsCard",
+  "T3ProjectsCard",
+  "T3ProvidersCard",
+]);
+
+function appearanceSection(cls) {
   return {
-    schema: [F.title, ...fields, F.device],
+    type: "expandable",
+    name: "",
+    flatten: true,
+    title: "Appearance",
+    icon: "mdi:palette-outline",
+    schema: [
+      {
+        name: "appearance",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "card", label: "Card" },
+              { value: "flat", label: "Flat" },
+              { value: "transparent", label: "Transparent" },
+            ],
+          },
+        },
+      },
+      F.bool("compact"),
+      ...(LIST_CARDS.has(cls) ? [F.maxItems] : []),
+    ],
+  };
+}
+
+function editorForm(fields, cls) {
+  return {
+    schema: [F.title, ...fields, F.device, appearanceSection(cls)],
     computeLabel: (schema) => EDITOR_LABELS[schema.name] || schema.name,
     computeHelper: (schema) => EDITOR_HELPERS[schema.name],
   };
 }
 
 const CARD_EDITORS = {
-  T3AttentionCard: () => editorForm([F.bool("hide_when_empty")]),
-  T3StatusCard: () => editorForm([]),
-  T3UsageCard: () =>
-    editorForm([
-      F.period,
-      F.metric,
-      { type: "grid", name: "", schema: [F.bool("show_models"), F.bool("show_providers"), F.bool("show_cache")] },
-      F.maxModels,
-    ]),
-  T3SessionsCard: () =>
+  T3AttentionCard: (cls) => editorForm([F.bool("hide_when_empty")], cls),
+  T3StatusCard: (cls) => editorForm([], cls),
+  T3UsageCard: (cls) =>
+    editorForm(
+      [
+        F.period,
+        F.metric,
+        { type: "grid", name: "", schema: [F.bool("show_models"), F.bool("show_providers"), F.bool("show_cache")] },
+        F.maxModels,
+      ],
+      cls
+    ),
+  T3SessionsCard: (cls) =>
     editorForm([
       {
         name: "source",
@@ -3940,27 +4307,37 @@ const CARD_EDITORS = {
           },
         },
       },
-    ]),
-  T3PrsCard: () => editorForm([]),
-  T3ProjectsCard: () => editorForm([]),
-  T3ProvidersCard: () => editorForm([]),
-  T3TokensCard: () =>
-    editorForm([
-      F.period,
-      { type: "grid", name: "", schema: [F.bool("show_split"), F.bool("show_chart"), F.bool("show_models")] },
-      F.days,
-      F.maxModels,
-    ]),
-  T3SummaryCard: () => editorForm([F.metric]),
-  T3DailyChartCard: () =>
-    editorForm([
-      F.metric,
-      F.days,
-      F.bool("show_average"),
-      { name: "height", selector: { number: { min: 80, max: 400, step: 10, mode: "box" } } },
-      { name: "color", selector: { text: {} } },
-    ]),
+    ], cls),
+  T3PrsCard: (cls) => editorForm([], cls),
+  T3ProjectsCard: (cls) => editorForm([], cls),
+  T3ProvidersCard: (cls) => editorForm([], cls),
+  T3TokensCard: (cls) =>
+    editorForm(
+      [
+        F.period,
+        { type: "grid", name: "", schema: [F.bool("show_split"), F.bool("show_chart"), F.bool("show_models")] },
+        F.days,
+        F.maxModels,
+        F.color,
+      ],
+      cls
+    ),
+  T3SummaryCard: (cls) => editorForm([F.metric], cls),
+  T3DailyChartCard: (cls) =>
+    editorForm(
+      [
+        F.metric,
+        F.days,
+        F.bool("show_average"),
+        { name: "height", selector: { number: { min: 80, max: 400, step: 10, mode: "box" } } },
+        F.color,
+      ],
+      cls
+    ),
 };
+
+/** Options every card understands. */
+const COMMON_DEFAULTS = { appearance: "card", compact: false };
 
 /** Defaults each card applies when an option is missing (shown pre-filled in the editor). */
 const CARD_DEFAULTS = {
@@ -4122,10 +4499,10 @@ window.customCards = window.customCards || [];
 for (const def of CARD_DEFS) {
   const editor = CARD_EDITORS[def.klass.name];
   if (editor && !Object.prototype.hasOwnProperty.call(def.klass, "getConfigElement")) {
-    const defaults = CARD_DEFAULTS[def.klass.name] || {};
+    const defaults = { ...COMMON_DEFAULTS, ...(CARD_DEFAULTS[def.klass.name] || {}) };
     def.klass.getConfigElement = () => {
       const el = new T3CardEditor();
-      el.configure(editor(), defaults);
+      el.configure(editor(def.klass.name), defaults);
       return el;
     };
   }

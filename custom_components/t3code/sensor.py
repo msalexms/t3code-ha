@@ -43,7 +43,7 @@ from .entity import (
     tracked_project_ids,
     tracked_thread_ids,
 )
-from .statistics import cost_statistic_id
+from .statistics import cost_statistic_id, tokens_statistic_id
 
 _LOGGER = logging.getLogger(__name__)
 _UNKNOWN_LOGGED: set[tuple[str, str]] = set()
@@ -641,7 +641,10 @@ HUB_SENSORS: tuple[T3SensorDescription, ...] = (
                 "sessions",
             )
         }
-        | {"tokens_history": {d: v["tokens"] for d, v in c.data.daily_history.items()}},
+        | {
+            "statistic_id": tokens_statistic_id(c.config_entry),
+            "tokens_history": {d: v["tokens"] for d, v in c.data.daily_history.items()},
+        },
     ),
 )
 

@@ -89,7 +89,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: T3CodeConfigEntry) -> bo
     _cleanup()
     entry.async_on_unload(coordinator.async_add_listener(_cleanup))
     if entry.options.get(CONF_SIDEBAR_PANEL, DEFAULT_SIDEBAR_PANEL):
-        async_register_panel(hass, entry.entry_id)
+        async_register_panel(hass, entry)
     options_at_setup = dict(entry.options)
 
     async def _async_reload_on_options(hass: HomeAssistant, entry: T3CodeConfigEntry) -> None:
