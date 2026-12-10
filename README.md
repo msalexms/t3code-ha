@@ -55,10 +55,27 @@ Copy `custom_components/t3code` into Home Assistant's `config/custom_components/
 (for example with the *Samba share*, *Studio Code Server* or *Terminal & SSH* add-on) and
 restart. You should end up with `config/custom_components/t3code/manifest.json`.
 
-**Requirements:** Home Assistant 2025.2 or newer (tested on 2025.2 and 2026.2) and a T3 Code
-server with remote access (tested with T3 Code 0.1.11, orchestration protocol 2). The integration's own icon
+**Requirements:** Home Assistant 2025.2 or newer (tested on 2025.2 and 2026.2) and
+**T3 Code 0.1.0 or newer** (0.1.10 or newer recommended). The integration's own icon
 (`brand/`) shows up from Home Assistant 2026.3; older versions show the generic icon instead,
 with no other effect.
+
+### T3 Code compatibility
+
+The integration talks to T3 Code with *orchestration protocol 2*, which T3 Code introduced in
+**0.1.0**. Older versions (0.0.x) refuse the connection. A few features arrived later; on older
+servers they're simply missing and everything else works:
+
+| T3 Code | What's different |
+|---|---|
+| 0.1.10 or newer | Nothing: every feature works. Recommended. |
+| 0.1.6 – 0.1.9 | Usage refreshes are slower: the server rescans the usage logs instead of answering from its last scan. |
+| 0.1.3 – 0.1.5 | Same, and `t3code.stop_thread` with `force: true` isn't available (a normal stop works). |
+| 0.1.1 – 0.1.2 | Same, and the session totals also count older settled sessions (the server can't leave them out yet). |
+| 0.1.0 | Same, and there's no *Database size* sensor. |
+
+Checked against T3 Code's source for every release from 0.1.0 to 0.1.15, and tested live with
+0.1.11. Nightly builds of newer versions should work too, as long as they keep protocol 2.
 
 ## Preparing T3 Code
 
