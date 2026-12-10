@@ -113,7 +113,10 @@ Checked against T3 Code's source for every release from 0.1.0 to 0.1.15, and tes
    ```
 
 3. In Home Assistant, go to *Settings → Devices & services → Add integration → T3 Code*
-   and enter the URL and the token.
+   and enter the URL and the token. When it's done, **reload the page** (Ctrl+F5, or pull down
+   to refresh in the app). Pages that were already open don't have the integration's cards
+   and icon yet, so until you reload, the dashboard can say *Timeout waiting for strategy
+   element* and devices can show *icon not available*. That's normal, nothing is broken.
 
 ## What you get
 
@@ -489,7 +492,7 @@ saved daily statistics instead, see [Offline: saved data](#offline-saved-data)).
 | Buttons or actions fail with *T3 Code refused the command* | The token doesn't have `orchestration:operate`. |
 | Cost sensors are empty | The token doesn't have `diagnostics:read`, or *Usage and cost sensors* is turned off. |
 | Entities are *unavailable* | The WebSocket connection dropped; check *Connected* (its `disconnect_reason` attribute says why) and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
-| The dashboard says *Timeout waiting for strategy element* | The browser still has the old frontend cached. Reload with Ctrl+F5. |
+| Right after adding the integration (or updating it), the dashboard says *Timeout waiting for strategy element* or devices show *icon not available* | Normal, nothing is broken: pages that were already open don't have the integration's cards and icon yet. Reload the page (Ctrl+F5, or pull down to refresh in the app). |
 | Cards show *Configuration error* right after an update | The browser still has the old card code cached. Reload with Ctrl+F5. |
 | The token stopped working, or T3 Code moved to another IP | You don't need to delete the integration: *Settings → Devices & services → T3 Code → ⋮ → Reconfigure* lets you change the URL and keep the current token (leave the token field blank). If Home Assistant asks you to re-authenticate, the URL is pre-filled. |
 | Reconfigure says *This URL points to a different T3 Code server* | Each integration entry belongs to one T3 Code server, so its history and devices don't get mixed. To add another server, use *Add integration*. |

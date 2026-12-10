@@ -46,6 +46,9 @@
       "reconfigure_successful": "Reconfiguración correcta",
       "wrong_server": "Esta URL apunta a otro servidor de T3 Code. Para añadir ese servidor, usa Añadir integración.",
       "server_in_use": "Este servidor de T3 Code ya está configurado en otra entrada. Elimina primero la entrada duplicada."
+    },
+    "create_entry": {
+      "default": "T3 Code está conectado. **Recarga esta página (Ctrl+F5, o desliza hacia abajo en la app)** para que se carguen el panel, las tarjetas y el icono de T3 Code. Hasta entonces el panel puede mostrar *Timeout waiting for strategy element* y los dispositivos *icon not available*: es normal en una instalación nueva, no hay nada roto."
     }
   },
   "options": {
