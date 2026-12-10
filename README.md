@@ -254,17 +254,16 @@ The cards find the statistics on their own. If you renamed things and they can't
 
 The cards work inside [Bubble Card](https://github.com/Clooos/Bubble-Card) pop-ups, vertical stacks
 and other container cards. Use `appearance: transparent` so they blend with the pop-up background.
-For example, a pop-up with the T3 Code essentials (the pop-up card goes first in a vertical
-stack, followed by its content):
+For example, a pop-up with the T3 Code essentials (Bubble Card 3.2 or later, where the pop-up
+holds its own cards):
 
 ```yaml
-type: vertical-stack
+type: custom:bubble-card
+card_type: pop-up
+hash: "#t3code"
+name: T3 Code
+icon: mdi:robot-outline
 cards:
-  - type: custom:bubble-card
-    card_type: pop-up
-    hash: "#t3code"
-    name: T3 Code
-    icon: mdi:robot-outline
   - type: custom:t3code-attention-card
     appearance: transparent
     hide_when_empty: true
