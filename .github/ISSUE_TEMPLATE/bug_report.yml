@@ -1,0 +1,80 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem! Please check the
+        [Troubleshooting](https://github.com/msalexms/t3code-ha#troubleshooting) section first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      description: HACS → T3 Code, or `version` in `custom_components/t3code/manifest.json`.
+      placeholder: "1.3.2"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+      placeholder: "2026.2.3"
+    validations:
+      required: true
+  - type: input
+    id: t3_version
+    attributes:
+      label: T3 Code version
+      description: Shown in the integration's *Version* sensor, or in T3 Code's settings.
+      placeholder: "0.1.11"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is the problem?
+      multiple: true
+      options:
+        - Setup / connection
+        - Sensors and other entities
+        - Actions or events
+        - Sidebar dashboard
+        - A card
+        - Something else
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Settings → Devices & services → T3 Code → ⋮ → *Download diagnostics*, then drag the file here.
+        The token is never included in it.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Relevant lines from Settings → System → Logs. For more detail, enable debug logging on the
+        integration, reproduce the problem and disable it again.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: For card or dashboard problems, a screenshot helps a lot. Mention the browser or app too.
