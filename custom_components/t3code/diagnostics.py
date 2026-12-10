@@ -18,6 +18,13 @@ if TYPE_CHECKING:
 TO_REDACT = {CONF_TOKEN, "workspaceRoot", "worktreePath", "text", "lastError", "message"}
 
 
+def _request_summary(request: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Only the kind of a pending request: its details can hold commands, paths or secrets."""
+    if not isinstance(request, dict):
+        return None
+    return {k: request.get(k) for k in ("kind", "blocking", "createdAt")}
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: T3CodeConfigEntry
 ) -> dict[str, Any]:
@@ -64,17 +71,19 @@ async def async_get_config_entry_diagnostics(
         "threads_sample": async_redact_data(
             [
                 {
-                    k: t.get(k)
-                    for k in (
-                        "status",
-                        "activityRunStatus",
-                        "providerInstanceId",
-                        "pendingRuntimeRequest",
-                        "settledAt",
-                        "pinnedAt",
-                        "lineage",
-                        "lastErrorClass",
-                    )
+                    **{
+                        k: t.get(k)
+                        for k in (
+                            "status",
+                            "activityRunStatus",
+                            "providerInstanceId",
+                            "settledAt",
+                            "pinnedAt",
+                            "lineage",
+                            "lastErrorClass",
+                        )
+                    },
+                    "pendingRuntimeRequest": _request_summary(t.get("pendingRuntimeRequest")),
                 }
                 for t in list(data.threads.values())[:20]
             ],

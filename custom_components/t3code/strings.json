@@ -371,6 +371,9 @@
     },
     "no_response": {
       "message": "Set a decision (for approvals) or answers (for questions)."
+    },
+    "admin_only": {
+      "message": "Only Home Assistant administrators can start sessions, send messages, approve or decline requests and run or turn scheduled tasks on and off. Automations can always do it."
     }
   },
   "services": {

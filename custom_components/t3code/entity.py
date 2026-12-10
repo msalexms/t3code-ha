@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
@@ -28,6 +29,21 @@ from .const import (
     THREAD_ENTITIES_INBOX,
     THREAD_ENTITIES_PINNED,
 )
+
+
+async def async_require_admin(hass: HomeAssistant, context: Context | None) -> None:
+    """Reject non-admin users for actions that make an agent act on the T3 Code machine.
+
+    Starting sessions, sending messages, approving or declining requests and
+    running scheduled tasks can run code there. Calls without a user, such as
+    automations, are allowed.
+    """
+    if context is None or context.user_id is None:
+        return
+    user = await hass.auth.async_get_user(context.user_id)
+    if user is not None and user.is_admin:
+        return
+    raise ServiceValidationError(translation_domain=DOMAIN, translation_key="admin_only")
 from .coordinator import T3CodeCoordinator, is_settled, is_subagent
 
 

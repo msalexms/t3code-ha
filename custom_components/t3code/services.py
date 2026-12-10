@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from .api import T3CodeError, new_id
 from .const import APPROVAL_DECISIONS, DOMAIN
 from .coordinator import is_settled, is_subagent
+from .entity import async_require_admin
 
 if TYPE_CHECKING:
     from .coordinator import T3CodeCoordinator
@@ -186,6 +187,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await _run(coordinator.client.async_dispatch({"threadId": thread_id, **command}))
 
     async def send_message(call: ServiceCall) -> ServiceResponse:
+        await async_require_admin(hass, call.context)
         coordinator = _coordinator(hass, call)
         thread_id = call.data[ATTR_THREAD_ID]
         thread = _thread(coordinator, thread_id)
@@ -220,6 +222,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         }
 
     async def start_thread(call: ServiceCall) -> ServiceResponse:
+        await async_require_admin(hass, call.context)
         if call.data.get(ATTR_PROVIDER) and not call.data.get(ATTR_MODEL):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="model_for_provider"
@@ -308,6 +311,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
 
     async def respond_request(call: ServiceCall) -> None:
+        await async_require_admin(hass, call.context)
         coordinator = _coordinator(hass, call)
         thread_id = call.data[ATTR_THREAD_ID]
         thread = _thread(coordinator, thread_id)
@@ -388,6 +392,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         return coordinator
 
     async def run_task(call: ServiceCall) -> None:
+        await async_require_admin(hass, call.context)
         coordinator = _task(call)
         await _run(
             coordinator.client.async_call(
@@ -396,6 +401,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
 
     async def enable_task(call: ServiceCall) -> None:
+        await async_require_admin(hass, call.context)
         coordinator = _task(call)
         await _run(
             coordinator.client.async_call(

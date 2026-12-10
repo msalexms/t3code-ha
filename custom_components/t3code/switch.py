@@ -20,6 +20,7 @@ from .api import T3CodeError
 from .const import DOMAIN
 from .coordinator import T3CodeCoordinator, is_settled
 from .entity import (
+    async_require_admin,
     T3CodeEntity,
     T3CodeThreadEntity,
     async_add_dynamic,
@@ -171,10 +172,12 @@ class T3TaskEnabledSwitch(T3CodeEntity, _OptimisticSwitch):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable."""
+        await async_require_admin(self.hass, self._context)
         await self._apply(True, lambda: self._set(True))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable."""
+        await async_require_admin(self.hass, self._context)
         await self._apply(False, lambda: self._set(False))
 
 

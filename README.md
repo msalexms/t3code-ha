@@ -384,6 +384,20 @@ entities:
 | `t3code.run_scheduled_task` / `set_scheduled_task_enabled` | Scheduled tasks |
 | `t3code.get_threads` | Returns the list of sessions (filter by project or status; `include_archived: true` adds archived ones) |
 
+### Who can do what
+
+Starting sessions, sending messages, approving or declining requests and running scheduled
+tasks can make an agent run code on the T3 Code machine, so only **Home Assistant
+administrators** can do them. This covers the actions (`start_thread`, `send_message`,
+`respond_request`, `run_scheduled_task`, `set_scheduled_task_enabled`), the Approve and
+Decline buttons on the dashboard and on session devices, and the scheduled task *Run now*
+button and *Enabled* switch. **Automations can always do them**, whoever triggers them, so
+approving from a phone notification keeps working.
+
+Every user can see everything and stop, settle, pin, snooze or archive sessions. A non-admin
+user (a wall tablet, for example) gets *Only Home Assistant administrators can…* when trying
+the rest.
+
 ## Events
 
 | Event | When |
@@ -482,6 +496,24 @@ snapshot arrives the entities stay *unavailable* instead of showing stale data, 
 cards show *T3 Code is offline* (the tokens, monthly summary and daily chart cards show the
 saved daily statistics instead, see [Offline: saved data](#offline-saved-data)).
 
+### Privacy and security
+
+- **Everything stays local.** The integration only talks to the T3 Code URL you configure.
+  It sends nothing anywhere else: no telemetry, no analytics, and the cards load nothing
+  from the internet. It has no Python dependencies to download.
+- **The token** is only sent in the `Authorization` header to your T3 Code server. It's
+  never logged, never shown in entities or events, and redacted from the diagnostics. The
+  WebSocket ticket lasts a few minutes and is scrubbed from error messages.
+- **Plain `http://` isn't encrypted.** On a LAN URL like `http://192.168.1.10:3773`, the
+  token and session titles travel unencrypted, so anyone who can watch your network traffic
+  could read them. Use an `https://` URL (for example Tailscale Serve or a reverse proxy)
+  if that matters on your network. Certificate checks are on unless you turn off
+  *Verify SSL certificate*.
+- **Who can see what:** session titles, message excerpts and pending requests are entity
+  attributes, so every Home Assistant user can see them, like any other entity.
+- **Diagnostics** leave out the token, message text, error text, folder paths and the
+  details of pending requests.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -490,6 +522,7 @@ saved daily statistics instead, see [Offline: saved data](#offline-saved-data)).
 | *The token was rejected* | The token was mistyped, has expired or was revoked. Issue a new one with `t3 auth session issue … --token-only`. |
 | *The token needs at least the orchestration:read scope* | Issue the token with `--scope orchestration:read`. |
 | Buttons or actions fail with *T3 Code refused the command* | The token doesn't have `orchestration:operate`. |
+| *Only Home Assistant administrators can…* | Starting sessions, sending messages, approving and running scheduled tasks are admin-only (see [Who can do what](#who-can-do-what)). Use an admin account, or do it from an automation. |
 | Cost sensors are empty | The token doesn't have `diagnostics:read`, or *Usage and cost sensors* is turned off. |
 | Entities are *unavailable* | The WebSocket connection dropped; check *Connected* (its `disconnect_reason` attribute says why) and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
 | Right after adding the integration (or updating it), the dashboard says *Timeout waiting for strategy element* or devices show *icon not available* | Normal, nothing is broken: pages that were already open don't have the integration's cards and icon yet. Reload the page (Ctrl+F5, or pull down to refresh in the app). |

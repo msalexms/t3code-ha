@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import Context
 from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -131,3 +132,41 @@ async def test_diagnostics_of_an_entry_that_failed_to_load(hass):
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["entry"]["data"]["token"] == "**REDACTED**"
     assert "note" in result
+
+
+ADMIN_ONLY = [
+    ("start_thread", {"project": "beta", "message": "hi"}),
+    ("send_message", {"thread_id": "t1", "message": "hi"}),
+    ("respond_request", {"thread_id": "t1", "decision": "accept"}),
+    ("run_scheduled_task", {"task_id": "tb"}),
+    ("set_scheduled_task_enabled", {"task_id": "tb", "enabled": False}),
+]
+
+
+@pytest.mark.parametrize(("service", "data"), ADMIN_ONLY)
+async def test_non_admin_users_cannot_make_agents_act(hass, servers, hass_read_only_user, service, data):
+    _, b = servers
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, service, data, blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert err.value.translation_key == "admin_only"
+    b.client.async_call.assert_not_called()
+    b.client.async_dispatch.assert_not_called()
+
+
+@pytest.mark.parametrize(("service", "data"), ADMIN_ONLY)
+async def test_admins_and_automations_can_make_agents_act(hass, servers, hass_admin_user, service, data):
+    _, b = servers
+    for context in (Context(user_id=hass_admin_user.id), Context()):
+        await hass.services.async_call(DOMAIN, service, data, blocking=True, context=context)
+    assert b.client.async_call.call_count + b.client.async_dispatch.call_count >= 2
+
+
+async def test_non_admin_users_can_still_stop_and_settle(hass, servers, hass_read_only_user):
+    _, b = servers
+    context = Context(user_id=hass_read_only_user.id)
+    await hass.services.async_call(DOMAIN, "stop_thread", {"thread_id": "t1"}, blocking=True, context=context)
+    await hass.services.async_call(DOMAIN, "settle_thread", {"thread_id": "t1"}, blocking=True, context=context)
+    assert b.client.async_dispatch.call_count == 2

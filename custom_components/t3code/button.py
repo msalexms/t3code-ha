@@ -19,6 +19,7 @@ from .api import T3CodeError
 from .const import ACTIVE_STATUSES, APPROVAL_KINDS, DOMAIN
 from .coordinator import T3CodeCoordinator
 from .entity import (
+    async_require_admin,
     T3CodeEntity,
     T3CodeThreadEntity,
     async_add_dynamic,
@@ -143,6 +144,7 @@ class T3ThreadDecisionButton(T3CodeThreadEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Respond."""
+        await async_require_admin(self.hass, self._context)
         request = self._request
         if request is None:
             raise HomeAssistantError(
@@ -181,6 +183,7 @@ class T3TaskRunButton(T3CodeEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Run."""
+        await async_require_admin(self.hass, self._context)
         await _guard(
             self.coordinator.client.async_call("scheduledTasks.runNow", {"id": self.task_id})
         )

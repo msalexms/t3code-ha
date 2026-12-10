@@ -371,6 +371,9 @@
     },
     "no_response": {
       "message": "Indica una decisión (para aprobaciones) o respuestas (para preguntas)."
+    },
+    "admin_only": {
+      "message": "Solo los administradores de Home Assistant pueden empezar sesiones, enviar mensajes, aprobar o rechazar peticiones y ejecutar o activar tareas programadas. Las automatizaciones siempre pueden."
     }
   },
   "services": {
