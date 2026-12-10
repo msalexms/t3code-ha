@@ -16,6 +16,27 @@ decline, pin, settle, archive, send messages, or start new sessions from automat
 
 ![The T3 Code dashboard in Home Assistant: requests waiting for you, live sessions and today's usage](assets/screenshots/now.png)
 
+<table>
+  <tr>
+    <th width="50%">Usage</th>
+    <th width="50%">Sessions</th>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/usage.png" alt="Usage tab: cost and tokens per day, this month and a breakdown by model and provider"></td>
+    <td><img src="assets/screenshots/sessions.png" alt="Sessions tab: a filterable inbox, open pull requests and the last 48 hours"></td>
+  </tr>
+  <tr>
+    <th>System</th>
+    <th>Light theme and phone</th>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/system.png" alt="System tab: connection, provider health, host machine and scheduled tasks"></td>
+    <td><img src="assets/screenshots/light.png" width="68%" alt="The Now tab with a light theme"> <img src="assets/screenshots/phone.png" width="24%" alt="The Now tab on a phone"></td>
+  </tr>
+</table>
+
+<sub>Screenshots use made-up demo data.</sub>
+
 It uses T3 Code's official remote access: a **scoped bearer token** issued with
 `t3 auth session issue`, and the server's **WebSocket RPC** (`/ws`, orchestration
 protocol 2). Session counts are pushed by the server (`orchestration.subscribeShell`),
@@ -150,14 +171,6 @@ language.
   and the last 48 hours of activity.
 - **Projects:** a searchable table with activity filters, proportional bars and live status.
 - **System:** connection, provider health with detailed warnings, the host machine and scheduled tasks.
-
-| Usage | Sessions |
-| --- | --- |
-| ![Usage tab: cost and tokens per day, this month and a breakdown by model and provider](assets/screenshots/usage.png) | ![Sessions tab: a filterable inbox, open pull requests and the last 48 hours](assets/screenshots/sessions.png) |
-| **System** | **Phone and light theme** |
-| ![System tab: connection, provider health, host machine and scheduled tasks](assets/screenshots/system.png) | <img src="assets/screenshots/phone.png" width="32%" alt="The Now tab on a phone"> <img src="assets/screenshots/light.png" width="64%" alt="The Now tab with a light theme"> |
-
-<sub>Screenshots use made-up demo data.</sub>
 
 With **several T3 Code servers**, each one gets its own sidebar dashboard: the first keeps
 `/t3-code` and the others get `/t3-code-<name>` (e.g. `/t3-code-laptop`), titled after the
