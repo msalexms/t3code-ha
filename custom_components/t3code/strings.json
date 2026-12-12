@@ -48,7 +48,7 @@
       "server_in_use": "This T3 Code server is already set up in another entry. Remove the duplicate entry first."
     },
     "create_entry": {
-      "default": "T3 Code is connected. **Reload this page (Ctrl+F5, or pull down to refresh in the app)** so the T3 Code dashboard, cards and icon load. Until then the dashboard may say *Timeout waiting for strategy element* and devices may show *icon not available*: that's normal on a fresh install, nothing is broken."
+      "default": "T3 Code is connected. **Reload this page (Ctrl+F5, or pull down to refresh in the app)** so the T3 Code dashboard, cards and icon load. Until then the dashboard may say *Timeout waiting for strategy element* and devices may show *icon not available*. That's normal on a fresh install."
     }
   },
   "options": {
@@ -343,7 +343,7 @@
       "message": "Config entry {entry_id} is not a loaded T3 Code server."
     },
     "unknown_thread": {
-      "message": "Thread {thread_id} was not found."
+      "message": "Session {thread_id} was not found."
     },
     "unknown_project": {
       "message": "Project {project} was not found (use its id, name or folder)."
@@ -352,7 +352,7 @@
       "message": "T3 Code refused the command: {error}"
     },
     "no_pending_request": {
-      "message": "Thread {thread_id} has no pending request."
+      "message": "Session {thread_id} has no pending request."
     },
     "provider_required": {
       "message": "Pass a provider together with the model."
@@ -367,7 +367,7 @@
       "message": "Set a model too when you choose a provider."
     },
     "branch_needs_worktree": {
-      "message": "A branch needs a worktree base: set worktree_base too."
+      "message": "A branch needs a worktree base. Set worktree_base too."
     },
     "no_response": {
       "message": "Set a decision (for approvals) or answers (for questions)."
@@ -386,8 +386,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         },
         "message": {
           "name": "Message",
@@ -454,8 +454,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         },
         "force": {
           "name": "Force",
@@ -472,12 +472,12 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         },
         "request_id": {
           "name": "Request ID",
-          "description": "Defaults to the thread's pending request."
+          "description": "Defaults to the session's pending request."
         },
         "decision": {
           "name": "Decision",
@@ -502,8 +502,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -516,8 +516,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -530,8 +530,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -544,8 +544,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -558,8 +558,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -572,8 +572,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -586,8 +586,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         },
         "until": {
           "name": "Until",
@@ -608,8 +608,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },
@@ -622,8 +622,8 @@
           "description": "T3 Code config entry, when you have more than one."
         },
         "thread_id": {
-          "name": "Thread ID",
-          "description": "Id of the T3 Code thread (see the status sensor attributes)."
+          "name": "Session ID",
+          "description": "Id of the session (see the status sensor attributes)."
         }
       }
     },

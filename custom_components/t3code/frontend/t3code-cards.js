@@ -31,6 +31,9 @@ const APPROVAL_KINDS = new Set([
   "mcp-elicitation",
 ]);
 
+/** Request kinds that ask the user a question instead of an approval. */
+const QUESTION_KINDS = new Set(["user_input"]);
+
 const ACTIVE_STATUSES = new Set([
   "running",
   "starting",
@@ -141,11 +144,8 @@ const I18N = {
     filterFailed: "Fallidas",
     filterCompleted: "Terminadas",
     inboxEmptyTitle: "Bandeja al día",
-    inboxEmptySub: "No hay sesiones pendientes en la bandeja",
     runningEmptyTitle: "Nada en marcha",
-    runningEmptySub: "No hay sesiones trabajando ahora mismo",
     failedEmptyTitle: "Sin fallos",
-    failedEmptySub: "Ninguna sesión ha fallado",
     offlineTitle: "T3 Code sin conexión",
     offlineSub: "Los datos volverán en cuanto se reconecte",
     noFilteredSessions: "No hay sesiones en esta categoría",
@@ -252,11 +252,8 @@ const I18N = {
     filterFailed: "Failed",
     filterCompleted: "Completed",
     inboxEmptyTitle: "Inbox clear",
-    inboxEmptySub: "No pending sessions in your inbox",
     runningEmptyTitle: "Nothing running",
-    runningEmptySub: "No sessions are working right now",
     failedEmptyTitle: "No failures",
-    failedEmptySub: "No session has failed",
     offlineTitle: "T3 Code is offline",
     offlineSub: "Data will come back as soon as it reconnects",
     noFilteredSessions: "No sessions in this filter",
@@ -560,6 +557,26 @@ function toneForStatus(status) {
   }
 }
 
+/** Tone for a pending request: questions get their own colour, approvals stay amber. */
+function toneForRequest(kind) {
+  return QUESTION_KINDS.has(kind) ? "pink" : "amber";
+}
+
+/** Icon for a pending request. */
+function iconForRequest(kind) {
+  return QUESTION_KINDS.has(kind) ? "mdi:chat-question-outline" : "mdi:hand-back-right-outline";
+}
+
+/** Tone for a session row: a session waiting on a question uses the question tone. */
+function toneForThread(th) {
+  return QUESTION_KINDS.has(th.request) ? "pink" : toneForStatus(th.status);
+}
+
+/** Icon for a session row. */
+function iconForThread(th) {
+  return QUESTION_KINDS.has(th.request) ? iconForRequest(th.request) : iconForStatus(th.status);
+}
+
 function iconForStatus(status) {
   switch (status) {
     case "running":
@@ -595,6 +612,7 @@ const BASE_STYLES = `
     --t3-blue: var(--info-color, #3b82f6);
     --t3-teal: #14b8a6;
     --t3-purple: #a855f7;
+    --t3-pink: #ec4899;
     --t3-neutral: var(--secondary-text-color, #94a3b8);
     --t3-surface: color-mix(in srgb, var(--primary-text-color, currentColor) 4%, transparent);
     --t3-surface-hover: color-mix(in srgb, var(--primary-text-color, currentColor) 7%, transparent);
@@ -723,6 +741,7 @@ const BASE_STYLES = `
   .tone-blue { --tone: var(--t3-blue); }
   .tone-teal { --tone: var(--t3-teal); }
   .tone-purple { --tone: var(--t3-purple); }
+  .tone-pink { --tone: var(--t3-pink); }
   .tone-neutral { --tone: var(--t3-neutral); }
 
   .t3-badge {
@@ -1340,14 +1359,15 @@ class T3AttentionCard extends T3BaseCard {
       const url = safeUrl(r.url);
       const kindLabel = t.kinds[r.kind] || r.kind || "";
       const isApproval = APPROVAL_KINDS.has(r.kind);
+      const rTone = toneForRequest(r.kind);
       const busyApp = this._busy.has(`approve:${r.thread_id}`);
       const busyDec = this._busy.has(`decline:${r.thread_id}`);
       const ago = fmtAgo(r.created_at || r.updated_at, lang);
       items.push(`
-        <div class="att-item tone-amber">
+        <div class="att-item tone-${rTone}">
           <div class="att-left">
-            <div class="t3-icon-circle tone-amber">
-              <ha-icon icon="mdi:hand-back-right-outline"></ha-icon>
+            <div class="t3-icon-circle tone-${rTone}">
+              <ha-icon icon="${iconForRequest(r.kind)}"></ha-icon>
             </div>
             <div class="att-body">
               <div class="att-title-row">
@@ -1358,7 +1378,7 @@ class T3AttentionCard extends T3BaseCard {
                 }
               </div>
               <div class="att-meta">
-                <span class="t3-badge tone-amber">${esc(t.askPrefix(kindLabel))}</span>
+                <span class="t3-badge tone-${rTone}">${esc(t.askPrefix(kindLabel))}</span>
                 ${r.project ? `<span class="t3-chip"><ha-icon icon="mdi:folder-outline"></ha-icon>${esc(r.project)}</span>` : ""}
                 ${ago ? `<span class="t3-muted t3-num">${esc(ago)}</span>` : ""}
               </div>
@@ -1597,9 +1617,9 @@ class T3StatusCard extends T3BaseCard {
         border-radius: 8px;
         font-size: 12px;
         font-weight: 500;
-        color: var(--t3-amber);
-        background: color-mix(in srgb, var(--t3-amber) 11%, transparent);
-        border: 1px solid color-mix(in srgb, var(--t3-amber) 24%, transparent);
+        color: var(--tone, var(--t3-amber));
+        background: color-mix(in srgb, var(--tone, var(--t3-amber)) 11%, transparent);
+        border: 1px solid color-mix(in srgb, var(--tone, var(--t3-amber)) 24%, transparent);
         align-self: flex-start;
       }
 
@@ -1716,7 +1736,7 @@ class T3StatusCard extends T3BaseCard {
 
     const threadCards = this._cap(threads, 2)
       .map((th) => {
-        const sTone = toneForStatus(th.status);
+        const sTone = toneForThread(th);
         const isActive = ACTIVE_STATUSES.has(th.status);
         const url = safeUrl(th.url);
         const dur = fmtDuration(th.run_started_at);
@@ -1771,7 +1791,7 @@ class T3StatusCard extends T3BaseCard {
             </div>
             ${
               reqKind
-                ? `<div class="st-req-strip"><ha-icon icon="mdi:hand-back-right-outline"></ha-icon><span>${esc(t.askPrefix(reqKind))}</span></div>`
+                ? `<div class="st-req-strip tone-${toneForRequest(th.request)}"><ha-icon icon="${iconForRequest(th.request)}"></ha-icon><span>${esc(t.askPrefix(reqKind))}</span></div>`
                 : ""
             }
             ${
@@ -2478,17 +2498,16 @@ class T3SessionsCard extends T3BaseCard {
       const source = this._sourceKey();
       const empty =
         source === "running_sessions"
-          ? { icon: "mdi:sleep", title: t.runningEmptyTitle, sub: t.runningEmptySub }
+          ? { icon: "mdi:sleep", title: t.runningEmptyTitle }
           : source === "failed_sessions"
-            ? { icon: "mdi:check-circle-outline", title: t.failedEmptyTitle, sub: t.failedEmptySub }
-            : { icon: "mdi:inbox-outline", title: t.inboxEmptyTitle, sub: t.inboxEmptySub };
+            ? { icon: "mdi:check-circle-outline", title: t.failedEmptyTitle }
+            : { icon: "mdi:inbox-outline", title: t.inboxEmptyTitle };
       this._ensureChrome(`
         <ha-card>
           <div class="t3-wrap">
             <div class="t3-empty">
               <div class="t3-icon-circle tone-teal"><ha-icon icon="${empty.icon}"></ha-icon></div>
               <div class="t3-empty-title">${esc(empty.title)}</div>
-              <div class="t3-empty-sub">${esc(empty.sub)}</div>
             </div>
           </div>
         </ha-card>
@@ -2520,8 +2539,8 @@ class T3SessionsCard extends T3BaseCard {
 
     const rowsHtml = this._cap(filtered, 3)
       .map((th) => {
-        const tone = toneForStatus(th.status);
-        const icon = iconForStatus(th.status);
+        const tone = toneForThread(th);
+        const icon = iconForThread(th);
         const isActive = ACTIVE_STATUSES.has(th.status);
         const url = safeUrl(th.url);
         const dur = th.run_started_at ? fmtDuration(th.run_started_at) : "";
@@ -2549,7 +2568,7 @@ class T3SessionsCard extends T3BaseCard {
                     ${th.project ? `<span class="t3-chip ses-proj-mobile"><ha-icon icon="mdi:folder-outline"></ha-icon><span class="ses-proj-txt">${esc(th.project)}</span></span>` : ""}
                     ${th.model ? `<span class="t3-mono">${esc(th.model)}</span>` : ""}
                     ${th.open_prs ? `<span class="t3-badge tone-purple"><ha-icon icon="mdi:source-pull"></ha-icon>${th.open_prs}</span>` : ""}
-                    ${reqKind ? `<span class="t3-badge tone-amber">${esc(t.askPrefix(reqKind))}</span>` : ""}
+                    ${reqKind ? `<span class="t3-badge tone-${toneForRequest(th.request)}">${esc(t.askPrefix(reqKind))}</span>` : ""}
                   </div>
                 </div>
               </div>
@@ -4500,9 +4519,27 @@ class T3CardEditor extends HTMLElement {
   }
 }
 
-if (!customElements.get("t3code-card-editor")) {
-  customElements.define("t3code-card-editor", T3CardEditor);
+/*
+ * A cached copy of this module can run before Home Assistant's own frontend code. The
+ * frontend then swaps `window.customElements` for its scoped registry, which does not see
+ * elements defined earlier, so the dashboard strategy times out ("Timeout waiting for
+ * strategy element"). Defining the elements once <home-assistant> exists avoids that.
+ */
+const FRONTEND_READY = (() => {
+  const registry = window.customElements;
+  if (typeof registry?.whenDefined !== "function" || registry.get("home-assistant")) return null;
+  return Promise.race([registry.whenDefined("home-assistant"), new Promise((resolve) => setTimeout(resolve, 10000))]);
+})();
+
+function defineElement(tag, klass) {
+  const define = () => {
+    if (!window.customElements.get(tag)) window.customElements.define(tag, klass);
+  };
+  if (FRONTEND_READY) FRONTEND_READY.then(define);
+  else define();
 }
+
+defineElement("t3code-card-editor", T3CardEditor);
 
 const CARD_DEFS = [
   {
@@ -4514,32 +4551,32 @@ const CARD_DEFS = [
   {
     tag: "t3code-status-card",
     klass: T3StatusCard,
-    name: "T3 Code: Live Status",
-    description: "Hero overview and active sessions with live durations",
+    name: "T3 Code: Live status",
+    description: "Waiting and working sessions with their run time",
   },
   {
     tag: "t3code-usage-card",
     klass: T3UsageCard,
-    name: "T3 Code: Usage Breakdown",
+    name: "T3 Code: Usage breakdown",
     description: "Cost by model, provider distribution and cache efficiency",
   },
   {
     tag: "t3code-sessions-card",
     klass: T3SessionsCard,
-    name: "T3 Code: Sessions Table",
-    description: "Filterable inbox and active session table",
+    name: "T3 Code: Sessions table",
+    description: "Inbox sessions with state filters",
   },
   {
     tag: "t3code-prs-card",
     klass: T3PrsCard,
-    name: "T3 Code: Open Pull Requests",
+    name: "T3 Code: Open pull requests",
     description: "Open pull requests linked to T3 Code sessions",
   },
   {
     tag: "t3code-projects-card",
     klass: T3ProjectsCard,
     name: "T3 Code: Projects",
-    description: "Searchable project activity table with live indicators",
+    description: "Projects with search and their current state",
   },
   {
     tag: "t3code-providers-card",
@@ -4578,9 +4615,7 @@ for (const def of CARD_DEFS) {
       return el;
     };
   }
-  if (!customElements.get(def.tag)) {
-    customElements.define(def.tag, def.klass);
-  }
+  defineElement(def.tag, def.klass);
   if (!window.customCards.some((c) => c.type === def.tag)) {
     window.customCards.push({
       type: def.tag,
@@ -4832,6 +4867,4 @@ class T3DashboardStrategy extends HTMLElement {
   }
 }
 
-if (!customElements.get("ll-strategy-dashboard-t3code")) {
-  customElements.define("ll-strategy-dashboard-t3code", T3DashboardStrategy);
-}
+defineElement("ll-strategy-dashboard-t3code", T3DashboardStrategy);

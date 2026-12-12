@@ -48,7 +48,7 @@
       "server_in_use": "Este servidor de T3 Code ya está configurado en otra entrada. Elimina primero la entrada duplicada."
     },
     "create_entry": {
-      "default": "T3 Code está conectado. **Recarga esta página (Ctrl+F5, o desliza hacia abajo en la app)** para que se carguen el panel, las tarjetas y el icono de T3 Code. Hasta entonces el panel puede mostrar *Timeout waiting for strategy element* y los dispositivos *icon not available*: es normal en una instalación nueva, no hay nada roto."
+      "default": "T3 Code está conectado. **Recarga esta página (Ctrl+F5, o desliza hacia abajo en la app)** para que se carguen el panel, las tarjetas y el icono de T3 Code. Hasta entonces el panel puede mostrar *Timeout waiting for strategy element* y los dispositivos *icon not available*. Es normal en una instalación nueva."
     }
   },
   "options": {
@@ -343,7 +343,7 @@
       "message": "La entrada {entry_id} no es un servidor de T3 Code cargado."
     },
     "unknown_thread": {
-      "message": "No se encontró el hilo {thread_id}."
+      "message": "No se encontró la sesión {thread_id}."
     },
     "unknown_project": {
       "message": "No se encontró el proyecto {project} (usa su id, nombre o carpeta)."
@@ -352,7 +352,7 @@
       "message": "T3 Code rechazó el comando: {error}"
     },
     "no_pending_request": {
-      "message": "El hilo {thread_id} no tiene solicitudes pendientes."
+      "message": "La sesión {thread_id} no tiene solicitudes pendientes."
     },
     "provider_required": {
       "message": "Indica un proveedor junto con el modelo."
@@ -367,7 +367,7 @@
       "message": "Indica también un modelo cuando eliges un proveedor."
     },
     "branch_needs_worktree": {
-      "message": "Una rama necesita una base de worktree: indica también worktree_base."
+      "message": "Una rama necesita una base de worktree. Indica también worktree_base."
     },
     "no_response": {
       "message": "Indica una decisión (para aprobaciones) o respuestas (para preguntas)."
@@ -386,8 +386,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         },
         "message": {
           "name": "Mensaje",
@@ -454,8 +454,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         },
         "force": {
           "name": "Forzar",
@@ -472,12 +472,12 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         },
         "request_id": {
           "name": "ID de solicitud",
-          "description": "Por defecto la solicitud pendiente del hilo."
+          "description": "Por defecto la solicitud pendiente de la sesión."
         },
         "decision": {
           "name": "Decisión",
@@ -502,8 +502,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -516,8 +516,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -530,8 +530,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -544,8 +544,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -558,8 +558,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -572,8 +572,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -586,8 +586,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         },
         "until": {
           "name": "Hasta",
@@ -608,8 +608,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },
@@ -622,8 +622,8 @@
           "description": "Entrada de T3 Code, si tienes más de una."
         },
         "thread_id": {
-          "name": "ID del hilo",
-          "description": "Id del hilo de T3 Code (ver atributos del sensor de estado)."
+          "name": "ID de la sesión",
+          "description": "Id de la sesión (ver atributos del sensor de estado)."
         }
       }
     },

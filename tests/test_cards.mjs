@@ -914,4 +914,48 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   assert(JSON.stringify(dash).includes("No T3 Code instance found"));
 }
 
+{
+  // Questions get their own tone; approvals stay amber.
+  const h = makeHass();
+  h.states["sensor.t3_code_my_pc_pending_requests"].attributes.requests.push({
+    thread_id: "tq", request_id: "req_q", title: "Pick a name", project: "p", kind: "user_input",
+  });
+  h.states["sensor.t3_code_my_pc_inbox_sessions"].attributes.threads.push({
+    thread_id: "tq", title: "Pick a name", project: "p", status: "waiting", request: "user_input",
+  });
+  const Att = registry.get("t3code-attention-card");
+  const att = new Att();
+  att.setConfig({});
+  att.hass = h;
+  const ahtml = att.shadowRoot.innerHTML;
+  assert(ahtml.includes('att-item tone-pink'), "question request not pink");
+  assert(ahtml.includes('att-item tone-amber'), "approval request lost amber");
+  assert(ahtml.includes("mdi:chat-question-outline"), "question icon missing");
+  const Ses = registry.get("t3code-sessions-card");
+  const ses = new Ses();
+  ses.setConfig({});
+  ses.hass = h;
+  assert(ses.shadowRoot.innerHTML.includes('t3-badge tone-pink'), "question session not pink");
+}
+
+{
+  // A cached module can run before Home Assistant's frontend, which then swaps in its own
+  // registry. Elements must wait for <home-assistant> and land in the registry in use then.
+  const early = new Map();
+  const late = new Map();
+  let release;
+  const pending = new Promise((r) => (release = r));
+  const saved = globalThis.customElements;
+  globalThis.customElements = { define: (t, k) => early.set(t, k), get: (t) => early.get(t), whenDefined: () => pending };
+  // A fresh copy of the module (the .js file itself is already cached as CommonJS).
+  await import("data:text/javascript;base64," + Buffer.from(fs.readFileSync(cardsPath)).toString("base64"));
+  assert.equal(early.size, 0, "defined elements before the frontend was ready");
+  globalThis.customElements = { define: (t, k) => late.set(t, k), get: (t) => late.get(t), whenDefined: () => Promise.resolve() };
+  release();
+  await new Promise((r) => setTimeout(r, 0));
+  assert(late.has("ll-strategy-dashboard-t3code"), "strategy not defined in the frontend's registry");
+  assert(late.has("t3code-status-card"), "cards not defined in the frontend's registry");
+  globalThis.customElements = saved;
+}
+
 console.log("ALL_CARDS_JS_TESTS_PASSED");

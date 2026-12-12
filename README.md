@@ -183,7 +183,8 @@ language.
 
 - **Now:** what's happening in one line ("1 session working"), a card for each active session with
   project, model, branch, a live timer, a stop button and its goal, plus a *Needs you* block with
-  buttons to approve or decline requests right away.
+  buttons to approve or decline requests right away. Sessions waiting for an approval are amber;
+  sessions asking you a question are pink.
 - **Usage:** cost per day (last 30 days), this month's spend and tokens (spent, forecast, daily
   average, today), a breakdown by model and provider with cache savings, and a *Tokens* section
   (token mix, tokens per day and tokens by model). It's built from the standalone cards below.
@@ -525,7 +526,7 @@ saved daily statistics instead, see [Offline: saved data](#offline-saved-data)).
 | *Only Home Assistant administrators can…* | Starting sessions, sending messages, approving and running scheduled tasks are admin-only (see [Who can do what](#who-can-do-what)). Use an admin account, or do it from an automation. |
 | Cost sensors are empty | The token doesn't have `diagnostics:read`, or *Usage and cost sensors* is turned off. |
 | Entities are *unavailable* | The WebSocket connection dropped; check *Connected* (its `disconnect_reason` attribute says why) and press *Reconnect*. The Stop, Approve and Decline buttons are only available when they apply. |
-| Right after adding the integration (or updating it), the dashboard says *Timeout waiting for strategy element* or devices show *icon not available* | Normal, nothing is broken: pages that were already open don't have the integration's cards and icon yet. Reload the page (Ctrl+F5, or pull down to refresh in the app). |
+| Right after adding the integration (or updating it), the dashboard says *Timeout waiting for strategy element* or devices show *icon not available* | Normal, nothing is broken: pages that were already open don't have the integration's cards and icon yet. Reload the page (Ctrl+F5, or pull down to refresh in the app). If it also happens on later reloads, update to 1.3.6 or newer: older versions could fail to load when the browser had the cards cached. |
 | Cards show *Configuration error* right after an update | The browser still has the old card code cached. Reload with Ctrl+F5. |
 | The token stopped working, or T3 Code moved to another IP | You don't need to delete the integration: *Settings → Devices & services → T3 Code → ⋮ → Reconfigure* lets you change the URL and keep the current token (leave the token field blank). If Home Assistant asks you to re-authenticate, the URL is pre-filled. |
 | Reconfigure says *This URL points to a different T3 Code server* | Each integration entry belongs to one T3 Code server, so its history and devices don't get mixed. To add another server, use *Add integration*. |
