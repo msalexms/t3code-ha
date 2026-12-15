@@ -5,23 +5,32 @@
 
 const CARD_PREFIX = "t3code";
 
-const MODEL_COLORS = [
-  "var(--primary-color, #3b82f6)",
-  "#8b5cf6",
-  "#14b8a6",
-  "#f59e0b",
-  "#ec4899",
-  "#64748b",
+/** Colours for models and providers in charts and breakdowns. */
+const SERIES_COLORS = ["#5b8def", "#a77bf3", "#2bb3a3", "#e8a33d", "#e86f9a", "#7fa86a"];
+const OTHERS_COLOR = "#8a96a3";
+
+/** Model and provider families share a colour, so a model matches its provider everywhere. */
+const SERIES_FAMILIES = [
+  /claude|anthropic|opus|sonnet|haiku/,
+  /codex|openai|gpt|^o\d/,
+  /opencode|deepseek|qwen|kimi|glm/,
+  /cursor|composer/,
+  /gemini|google/,
+  /grok|xai|kiro|copilot/,
 ];
 
-const PROVIDER_COLORS = [
-  "#6366f1",
-  "#14b8a6",
-  "#f59e0b",
-  "#ec4899",
-  "#3b82f6",
-  "#8b5cf6",
-];
+/**
+ * A colour that stays the same for the same model or provider in every card
+ * (picking by position made one model change colour between two lists).
+ */
+function seriesColor(name) {
+  const key = String(name || "").toLowerCase();
+  const family = SERIES_FAMILIES.findIndex((re) => re.test(key));
+  if (family >= 0) return SERIES_COLORS[family];
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return SERIES_COLORS[h % SERIES_COLORS.length];
+}
 
 const APPROVAL_KINDS = new Set([
   "command",
@@ -80,19 +89,20 @@ const I18N = {
     badgeCalm: "En calma",
     inboxCount: (n) => `${n} en bandeja`,
     todayShort: "hoy",
-    lastActivityPrefix: "actividad",
+    lastActivityPrefix: "Última actividad",
+    workingCount: (n) => `${n} trabajando`,
     lastSessionLabel: "Última sesión",
     open: "Abrir",
     stop: "Detener",
     confirmStop: "¿Parar?",
     approve: "Aprobar",
     decline: "Rechazar",
-    settle: "Resolver",
+    settle: "Marcar como hecha",
     prSingular: "PR",
     prPlural: "PRs",
-    requestsTitle: "Requiere atención",
+    requestsTitle: "Te necesita",
     failedNote: (ago) => (ago ? `Ha fallado ${ago}` : "Ha fallado"),
-    askPrefix: (kind) => `Pide ${kind}`,
+    askPrefix: (label) => label,
     nothingPending: "Sin solicitudes ni fallos pendientes",
     now: "ahora",
     agoMin: (m) => `hace ${m} min`,
@@ -112,14 +122,14 @@ const I18N = {
       idle: "Inactiva",
     },
     kinds: {
-      command: "ejecutar un comando",
-      "file-read": "leer un archivo",
-      "file-change": "editar archivos",
-      permission: "un permiso",
-      user_input: "una respuesta",
-      "mcp-elicitation": "datos para una herramienta",
-      dynamic_tool_call: "usar una herramienta",
-      auth_refresh: "volver a iniciar sesión",
+      command: "Quiere ejecutar un comando",
+      "file-read": "Quiere leer un archivo",
+      "file-change": "Quiere editar archivos",
+      permission: "Pide un permiso",
+      user_input: "Tiene una pregunta",
+      "mcp-elicitation": "Necesita datos para una herramienta",
+      dynamic_tool_call: "Quiere usar una herramienta",
+      auth_refresh: "Necesita volver a iniciar sesión",
     },
     providerStatuses: {
       ready: "Listo",
@@ -127,19 +137,22 @@ const I18N = {
       error: "Error",
       disabled: "Desactivado",
       unknown: "Desconocido",
+      unavailable: "No disponible",
     },
     sessions: "sesiones",
     sessionOne: "1 sesión",
     modelsHeading: "Por modelo",
     providersHeading: "Proveedores",
-    cacheHeading: "Eficiencia de caché",
-    cacheHitLabel: "de la entrada en caché",
-    cacheSaved: (val) => `${val} ahorrados`,
+    cacheHeading: "Caché",
+    cacheHitLabel: "de aciertos",
+    breakdownOfflineTitle: "Reparto no disponible sin conexión",
+    breakdownOfflineSub: "El reparto por modelo no se guarda; vuelve al reconectar",
+    cacheSaved: (val) => `≈ ${val} ahorrados`,
     others: "Otros",
     tokensLabel: "tokens",
     noUsageData: "Sin datos de uso registrados",
     filterAll: "Todas",
-    filterActive: "Activas",
+    filterActive: "Trabajando",
     filterWaiting: "Esperando",
     filterFailed: "Fallidas",
     filterCompleted: "Terminadas",
@@ -174,6 +187,7 @@ const I18N = {
         ? "1 proyecto adicional sin sesiones abiertas"
         : `${n} proyectos adicionales sin sesiones abiertas`,
     noProviders: "Sin proveedores configurados",
+    runningCount: (n) => `${n} en marcha`,
     actionError: "No se pudo completar la acción",
     unavailable: "Entidad no disponible",
   },
@@ -188,24 +202,25 @@ const I18N = {
     badgeCalm: "Calm",
     inboxCount: (n) => `${n} in inbox`,
     todayShort: "today",
-    lastActivityPrefix: "activity",
+    lastActivityPrefix: "Last activity",
+    workingCount: (n) => `${n} working`,
     lastSessionLabel: "Latest session",
     open: "Open",
     stop: "Stop",
     confirmStop: "Stop?",
     approve: "Approve",
     decline: "Decline",
-    settle: "Settle",
+    settle: "Mark as done",
     prSingular: "PR",
     prPlural: "PRs",
-    requestsTitle: "Needs attention",
+    requestsTitle: "Needs you",
     failedNote: (ago) => (ago ? `Failed ${ago}` : "Failed"),
-    askPrefix: (kind) => `Requests ${kind}`,
+    askPrefix: (label) => label,
     nothingPending: "No pending requests or failures",
     now: "just now",
-    agoMin: (m) => `${m}m ago`,
-    agoHour: (h) => `${h}h ago`,
-    agoDay: (d) => `${d}d ago`,
+    agoMin: (m) => `${m} min ago`,
+    agoHour: (h) => `${h} h ago`,
+    agoDay: (d) => `${d} d ago`,
     statuses: {
       running: "Working",
       starting: "Starting",
@@ -220,14 +235,14 @@ const I18N = {
       idle: "Idle",
     },
     kinds: {
-      command: "run a command",
-      "file-read": "read a file",
-      "file-change": "edit files",
-      permission: "permission",
-      user_input: "an answer",
-      "mcp-elicitation": "tool input",
-      dynamic_tool_call: "use a tool",
-      auth_refresh: "sign in again",
+      command: "Wants to run a command",
+      "file-read": "Wants to read a file",
+      "file-change": "Wants to edit files",
+      permission: "Asks for permission",
+      user_input: "Has a question",
+      "mcp-elicitation": "Needs input for a tool",
+      dynamic_tool_call: "Wants to use a tool",
+      auth_refresh: "Needs you to sign in again",
     },
     providerStatuses: {
       ready: "Ready",
@@ -235,19 +250,22 @@ const I18N = {
       error: "Error",
       disabled: "Disabled",
       unknown: "Unknown",
+      unavailable: "Unavailable",
     },
     sessions: "sessions",
     sessionOne: "1 session",
     modelsHeading: "By model",
     providersHeading: "Providers",
-    cacheHeading: "Cache efficiency",
-    cacheHitLabel: "cache hit rate",
-    cacheSaved: (val) => `${val} saved`,
+    cacheHeading: "Cache",
+    cacheHitLabel: "hit rate",
+    breakdownOfflineTitle: "Breakdown unavailable offline",
+    breakdownOfflineSub: "The per-model breakdown isn't saved; it comes back on reconnect",
+    cacheSaved: (val) => `≈ ${val} saved`,
     others: "Others",
     tokensLabel: "tokens",
     noUsageData: "No usage data recorded",
     filterAll: "All",
-    filterActive: "Active",
+    filterActive: "Working",
     filterWaiting: "Waiting",
     filterFailed: "Failed",
     filterCompleted: "Completed",
@@ -282,6 +300,7 @@ const I18N = {
         ? "1 more project with no open sessions"
         : `${n} more projects with no open sessions`,
     noProviders: "No providers configured",
+    runningCount: (n) => `${n} running`,
     actionError: "Action failed",
     unavailable: "Entity unavailable",
   },
@@ -373,8 +392,8 @@ function fmtDuration(iso) {
   const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
   if (mins >= 60) {
     const h = Math.floor(mins / 60);
-    const m = String(mins % 60).padStart(2, "0");
-    return `${h} h ${m} min`;
+    const m = mins % 60;
+    return m ? `${h} h ${m} min` : `${h} h`;
   }
   return `${mins} min`;
 }
@@ -572,35 +591,6 @@ function toneForThread(th) {
   return QUESTION_KINDS.has(th.request) ? "pink" : toneForStatus(th.status);
 }
 
-/** Icon for a session row. */
-function iconForThread(th) {
-  return QUESTION_KINDS.has(th.request) ? iconForRequest(th.request) : iconForStatus(th.status);
-}
-
-function iconForStatus(status) {
-  switch (status) {
-    case "running":
-    case "starting":
-    case "preparing":
-      return "mdi:play-circle-outline";
-    case "waiting":
-      return "mdi:hand-back-right-outline";
-    case "queued":
-      return "mdi:tray-full";
-    case "failed":
-    case "rolled_back":
-      return "mdi:alert-circle-outline";
-    case "completed":
-      return "mdi:check-circle-outline";
-    case "interrupted":
-      return "mdi:pause-circle-outline";
-    case "cancelled":
-      return "mdi:cancel";
-    default:
-      return "mdi:circle-outline";
-  }
-}
-
 const APPEARANCES = new Set(["card", "flat", "transparent"]);
 
 const BASE_STYLES = `
@@ -610,9 +600,9 @@ const BASE_STYLES = `
     --t3-amber: var(--warning-color, #f59e0b);
     --t3-red: var(--error-color, #ef4444);
     --t3-blue: var(--info-color, #3b82f6);
-    --t3-teal: #14b8a6;
-    --t3-purple: #a855f7;
-    --t3-pink: #ec4899;
+    --t3-teal: var(--teal-color, #14b8a6);
+    --t3-purple: var(--purple-color, #a855f7);
+    --t3-pink: var(--pink-color, #ec4899);
     --t3-neutral: var(--secondary-text-color, #94a3b8);
     --t3-surface: color-mix(in srgb, var(--primary-text-color, currentColor) 4%, transparent);
     --t3-surface-hover: color-mix(in srgb, var(--primary-text-color, currentColor) 7%, transparent);
@@ -698,12 +688,27 @@ const BASE_STYLES = `
   .t3-link {
     color: var(--primary-text-color);
     text-decoration: none;
-    font-weight: 600;
+    font-weight: 500;
     transition: color 0.15s ease;
   }
 
   .t3-link:hover {
     color: var(--primary-color);
+    text-decoration: underline;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+    }
   }
 
   .t3-dot {
@@ -715,26 +720,6 @@ const BASE_STYLES = `
     background: var(--tone, var(--t3-neutral));
   }
 
-  .t3-dot.pulse {
-    position: relative;
-  }
-
-  .t3-dot.pulse::after {
-    content: "";
-    position: absolute;
-    inset: -3px;
-    border-radius: 999px;
-    background: var(--tone, var(--t3-green));
-    opacity: 0.45;
-    animation: t3-pulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
-  }
-
-  @keyframes t3-pulse {
-    0% { transform: scale(0.9); opacity: 0.55; }
-    70% { transform: scale(1.9); opacity: 0; }
-    100% { transform: scale(1.9); opacity: 0; }
-  }
-
   .tone-green { --tone: var(--t3-green); }
   .tone-amber { --tone: var(--t3-amber); }
   .tone-red { --tone: var(--t3-red); }
@@ -744,59 +729,58 @@ const BASE_STYLES = `
   .tone-pink { --tone: var(--t3-pink); }
   .tone-neutral { --tone: var(--t3-neutral); }
 
+  /* A status: coloured dot, text in the normal text colour (coloured text on
+     its own tint was unreadable, 1.7:1 for amber in the light theme). */
   .t3-badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
+    gap: 6px;
+    padding: 2px 9px 2px 8px;
     border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 600;
-    line-height: 1.3;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
     white-space: nowrap;
-    color: var(--tone, var(--secondary-text-color));
-    background: color-mix(in srgb, var(--tone, var(--secondary-text-color)) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tone, var(--secondary-text-color)) 24%, transparent);
+    color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--tone, var(--t3-neutral)) 12%, transparent);
   }
 
-  .t3-badge ha-icon {
-    --mdc-icon-size: 13px;
+  .t3-badge::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--tone, var(--t3-neutral));
   }
 
   .t3-chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 8px;
+    padding: 1px 7px;
     border-radius: 6px;
-    font-size: 11.5px;
-    line-height: 1.35;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--secondary-text-color);
     background: var(--t3-surface);
-    border: 1px solid var(--t3-divider);
     white-space: nowrap;
   }
 
-  .t3-chip ha-icon {
-    --mdc-icon-size: 13px;
-    opacity: 0.85;
-  }
-
   .t3-icon-circle {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
     color: var(--tone, var(--secondary-text-color));
-    background: color-mix(in srgb, var(--tone, var(--secondary-text-color)) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tone, var(--secondary-text-color)) 24%, transparent);
+    background: color-mix(in srgb, var(--tone, var(--secondary-text-color)) 14%, transparent);
   }
 
   .t3-icon-circle ha-icon {
-    --mdc-icon-size: 18px;
+    --mdc-icon-size: 20px;
   }
 
   .t3-btn {
@@ -805,27 +789,24 @@ const BASE_STYLES = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    padding: 5px 10px;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 14px;
     border-radius: 8px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     line-height: 1.2;
     cursor: pointer;
     border: 1px solid var(--t3-border);
-    background: var(--t3-surface);
+    background: transparent;
     color: var(--primary-text-color);
     text-decoration: none;
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     white-space: nowrap;
   }
 
   .t3-btn:hover:not(:disabled) {
     background: var(--t3-surface-hover);
-  }
-
-  .t3-btn:active:not(:disabled) {
-    transform: translateY(0.5px);
   }
 
   .t3-btn:disabled {
@@ -834,25 +815,57 @@ const BASE_STYLES = `
   }
 
   .t3-btn ha-icon {
-    --mdc-icon-size: 15px;
+    --mdc-icon-size: 18px;
   }
 
   .t3-btn-icon {
-    padding: 5px;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
+    padding: 0;
+    width: 34px;
+    min-width: 34px;
+    color: var(--secondary-text-color);
   }
 
+  .t3-btn-icon:hover:not(:disabled) {
+    color: var(--primary-text-color);
+  }
+
+  /* The one main action of a row (Approve), as Home Assistant's own buttons. */
+  .t3-btn-primary {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: var(--text-primary-color, #fff);
+  }
+
+  .t3-btn-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-color) 86%, black);
+  }
+
+  /* Decline: neutral until it is about to be pressed. */
+  .t3-btn-danger:hover:not(:disabled) {
+    color: var(--t3-red);
+    border-color: color-mix(in srgb, var(--t3-red) 55%, transparent);
+    background: color-mix(in srgb, var(--t3-red) 8%, transparent);
+  }
+
+  /* An armed confirmation ("Stop?"). */
   .t3-btn-tone {
-    color: var(--tone);
-    background: color-mix(in srgb, var(--tone) 12%, transparent);
-    border-color: color-mix(in srgb, var(--tone) 26%, transparent);
+    color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--tone) 14%, transparent);
+    border-color: color-mix(in srgb, var(--tone) 55%, transparent);
   }
 
   .t3-btn-tone:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--tone) 20%, transparent);
-    border-color: color-mix(in srgb, var(--tone) 40%, transparent);
+    background: color-mix(in srgb, var(--tone) 22%, transparent);
+  }
+
+  @media (pointer: coarse) {
+    .t3-btn {
+      min-height: 44px;
+    }
+    .t3-btn-icon {
+      width: 44px;
+      min-width: 44px;
+    }
   }
 
   .t3-empty {
@@ -879,7 +892,7 @@ const BASE_STYLES = `
   }
 
   .t3-empty-sub {
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--secondary-text-color);
   }
 
@@ -887,20 +900,22 @@ const BASE_STYLES = `
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 11px;
-    margin-bottom: 10px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
     border-radius: 8px;
-    font-size: 12px;
-    color: var(--t3-red);
+    font-size: 13px;
+    color: var(--primary-text-color);
     background: color-mix(in srgb, var(--t3-red) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--t3-red) 28%, transparent);
+  }
+
+  .t3-error-banner ha-icon {
+    color: var(--t3-red);
+    flex-shrink: 0;
   }
 
   .t3-section-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: 13px;
+    font-weight: 500;
     color: var(--secondary-text-color);
     margin: 0 0 10px;
   }
@@ -1169,6 +1184,17 @@ class T3BaseCard extends HTMLElement {
 
   _bindClicks(root) {
     root.querySelectorAll("[data-action]").forEach((el) => {
+      // Clickable rows and tiles are divs: make them reachable and pressable by keyboard.
+      if (el.tagName !== "BUTTON" && el.tagName !== "A") {
+        el.setAttribute?.("role", "button");
+        el.setAttribute?.("tabindex", "0");
+        el.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            el.click();
+          }
+        });
+      }
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         const action = el.dataset.action;
@@ -1242,26 +1268,13 @@ class T3AttentionCard extends T3BaseCard {
       }
 
       .att-item {
-        position: relative;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 12px 14px 12px 16px;
-        border-radius: 10px;
+        padding: 12px 14px;
+        border-radius: 12px;
         background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
-        overflow: hidden;
-      }
-
-      .att-item::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 0;
-        bottom: 0;
-        width: 3px;
-        background: var(--tone);
       }
 
       .att-left {
@@ -1287,6 +1300,7 @@ class T3AttentionCard extends T3BaseCard {
 
       .att-title {
         font-size: 14px;
+        font-weight: 500;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1296,27 +1310,29 @@ class T3AttentionCard extends T3BaseCard {
       .att-meta {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
         flex-wrap: wrap;
-        font-size: 12px;
+        font-size: 13px;
         color: var(--secondary-text-color);
       }
 
       .att-actions {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
         flex-shrink: 0;
       }
 
-      @container (max-width: 560px) {
+      @container (max-width: 600px) {
         .att-item {
           flex-direction: column;
           align-items: stretch;
         }
         .att-actions {
-          justify-content: flex-end;
-          padding-top: 4px;
+          padding-left: 48px;
+        }
+        .att-actions:empty {
+          display: none;
         }
       }
     `;
@@ -1363,6 +1379,10 @@ class T3AttentionCard extends T3BaseCard {
       const busyApp = this._busy.has(`approve:${r.thread_id}`);
       const busyDec = this._busy.has(`decline:${r.thread_id}`);
       const ago = fmtAgo(r.created_at || r.updated_at, lang);
+      // One link per row: the title when Approve/Decline are the actions,
+      // an explicit Open button otherwise (a question is answered in T3 Code).
+      const actionable = operate && isApproval && r.thread_id;
+      const titleUrl = actionable ? url : "";
       items.push(`
         <div class="att-item tone-${rTone}">
           <div class="att-left">
@@ -1372,37 +1392,33 @@ class T3AttentionCard extends T3BaseCard {
             <div class="att-body">
               <div class="att-title-row">
                 ${
-                  url
-                    ? `<a class="t3-link att-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>`
-                    : `<span class="att-title"><strong>${esc(r.title)}</strong></span>`
+                  titleUrl
+                    ? `<a class="t3-link att-title" href="${esc(titleUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>`
+                    : `<span class="att-title">${esc(r.title)}</span>`
                 }
               </div>
               <div class="att-meta">
                 <span class="t3-badge tone-${rTone}">${esc(t.askPrefix(kindLabel))}</span>
-                ${r.project ? `<span class="t3-chip"><ha-icon icon="mdi:folder-outline"></ha-icon>${esc(r.project)}</span>` : ""}
+                ${r.project ? `<span class="t3-chip">${esc(r.project)}</span>` : ""}
                 ${ago ? `<span class="t3-muted t3-num">${esc(ago)}</span>` : ""}
               </div>
             </div>
           </div>
           <div class="att-actions">
             ${
-              operate && isApproval && r.thread_id
+              actionable
                 ? `
-                  <button class="t3-btn t3-btn-tone tone-green" data-action="approve" data-thread-id="${esc(r.thread_id)}" data-request-id="${esc(r.request_id || "")}" ${busyApp || busyDec ? "disabled" : ""}>
+                  <button class="t3-btn t3-btn-danger" data-action="decline" data-thread-id="${esc(r.thread_id)}" data-request-id="${esc(r.request_id || "")}" ${busyApp || busyDec ? "disabled" : ""}>
+                    <span>${esc(t.decline)}</span>
+                  </button>
+                  <button class="t3-btn t3-btn-primary" data-action="approve" data-thread-id="${esc(r.thread_id)}" data-request-id="${esc(r.request_id || "")}" ${busyApp || busyDec ? "disabled" : ""}>
                     <ha-icon icon="mdi:check"></ha-icon>
                     <span>${esc(t.approve)}</span>
                   </button>
-                  <button class="t3-btn t3-btn-tone tone-red" data-action="decline" data-thread-id="${esc(r.thread_id)}" data-request-id="${esc(r.request_id || "")}" ${busyApp || busyDec ? "disabled" : ""}>
-                    <ha-icon icon="mdi:close"></ha-icon>
-                    <span>${esc(t.decline)}</span>
-                  </button>
                 `
-                : ""
-            }
-            ${
-              url
-                ? `<a class="t3-btn t3-btn-icon" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(t.open)}"><ha-icon icon="mdi:open-in-new"></ha-icon></a>`
-                : ""
+                : url
+                  ? `<a class="t3-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span>${esc(t.open)}</span><ha-icon icon="mdi:open-in-new"></ha-icon></a>`
+                  : ""
             }
           </div>
         </div>
@@ -1420,22 +1436,19 @@ class T3AttentionCard extends T3BaseCard {
             </div>
             <div class="att-body">
               <div class="att-title-row">
-                ${
-                  url
-                    ? `<a class="t3-link att-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(th.title)}</a>`
-                    : `<span class="att-title"><strong>${esc(th.title)}</strong></span>`
-                }
+                <span class="att-title">${esc(th.title)}</span>
               </div>
               <div class="att-meta">
-                <span class="t3-badge tone-red">${esc(t.failedNote(ago))}</span>
-                ${th.project ? `<span class="t3-chip"><ha-icon icon="mdi:folder-outline"></ha-icon>${esc(th.project)}</span>` : ""}
+                <span class="t3-badge tone-red">${esc(t.statuses.failed)}</span>
+                ${th.project ? `<span class="t3-chip">${esc(th.project)}</span>` : ""}
+                ${ago ? `<span class="t3-muted t3-num">${esc(ago)}</span>` : ""}
               </div>
             </div>
           </div>
           <div class="att-actions">
             ${
               url
-                ? `<a class="t3-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><ha-icon icon="mdi:open-in-new"></ha-icon><span>${esc(t.open)}</span></a>`
+                ? `<a class="t3-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span>${esc(t.open)}</span><ha-icon icon="mdi:open-in-new"></ha-icon></a>`
                 : ""
             }
           </div>
@@ -1446,7 +1459,7 @@ class T3AttentionCard extends T3BaseCard {
     this._ensureChrome(`
       <ha-card>
         <div class="t3-wrap">
-          ${this._errorMsg ? `<div class="t3-error-banner"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._errorMsg)}</span></div>` : ""}
+          ${this._errorMsg ? `<div class="t3-error-banner" role="alert"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._errorMsg)}</span></div>` : ""}
           <div class="att-list">${items.join("")}</div>
         </div>
       </ha-card>
@@ -1504,14 +1517,13 @@ class T3StatusCard extends T3BaseCard {
       .st-hero-icon {
         width: 44px;
         height: 44px;
-        border-radius: 12px;
+        border-radius: 999px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
         color: var(--tone);
         background: color-mix(in srgb, var(--tone) 14%, transparent);
-        border: 1px solid color-mix(in srgb, var(--tone) 26%, transparent);
       }
 
       .st-hero-icon ha-icon {
@@ -1519,11 +1531,10 @@ class T3StatusCard extends T3BaseCard {
       }
 
       .st-headline {
-        margin: 0 0 5px;
+        margin: 0 0 4px;
         font-size: 20px;
-        font-weight: 700;
-        line-height: 1.2;
-        letter-spacing: -0.01em;
+        font-weight: 500;
+        line-height: 1.25;
         color: var(--primary-text-color);
       }
 
@@ -1531,20 +1542,23 @@ class T3StatusCard extends T3BaseCard {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 6px 12px;
-        font-size: 12.5px;
+        gap: 2px 0;
+        font-size: 13px;
         color: var(--secondary-text-color);
+        /* Every item carries a leading dot; the strip is shifted left by one
+           dot slot and that slot is clipped, so no line ever starts with "·"
+           (also after wrapping on narrow screens). */
+        margin-left: -16px;
+        clip-path: inset(0 0 0 16px);
       }
 
-      .st-subitem {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-      }
+      .st-subitem { white-space: nowrap; }
 
-      .st-subitem ha-icon {
-        --mdc-icon-size: 14px;
-        opacity: 0.78;
+      .st-subitem::before {
+        content: "·";
+        display: inline-block;
+        width: 16px;
+        text-align: center;
       }
 
       .st-threads {
@@ -1560,15 +1574,9 @@ class T3StatusCard extends T3BaseCard {
         padding: 12px 14px;
         border-radius: 12px;
         background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
         display: flex;
         flex-direction: column;
         gap: 8px;
-        transition: border-color 0.15s ease, background 0.15s ease;
-      }
-
-      .st-thread:hover {
-        background: var(--t3-surface-hover);
       }
 
       .st-thread-top {
@@ -1588,7 +1596,8 @@ class T3StatusCard extends T3BaseCard {
       }
 
       .st-thread-title {
-        font-size: 14.5px;
+        font-size: 14px;
+        font-weight: 500;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1609,38 +1618,10 @@ class T3StatusCard extends T3BaseCard {
         gap: 6px;
       }
 
-      .st-req-strip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 9px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 500;
-        color: var(--tone, var(--t3-amber));
-        background: color-mix(in srgb, var(--tone, var(--t3-amber)) 11%, transparent);
-        border: 1px solid color-mix(in srgb, var(--tone, var(--t3-amber)) 24%, transparent);
-        align-self: flex-start;
-      }
-
-      .st-req-strip ha-icon {
-        --mdc-icon-size: 14px;
-      }
-
       .st-goal {
-        display: flex;
-        align-items: flex-start;
-        gap: 6px;
-        font-size: 12.5px;
+        font-size: 13px;
         line-height: 1.4;
         color: var(--secondary-text-color);
-      }
-
-      .st-goal ha-icon {
-        --mdc-icon-size: 14px;
-        margin-top: 2px;
-        flex-shrink: 0;
-        opacity: 0.75;
       }
 
       .st-goal-text {
@@ -1653,14 +1634,13 @@ class T3StatusCard extends T3BaseCard {
       .st-latest {
         margin-top: 14px;
         padding: 10px 12px;
-        border-radius: 10px;
+        border-radius: 12px;
         background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        font-size: 12.5px;
+        font-size: 13px;
       }
 
       .st-latest-left {
@@ -1683,7 +1663,7 @@ class T3StatusCard extends T3BaseCard {
         white-space: nowrap;
       }
 
-      @container (max-width: 500px) {
+      @container (max-width: 600px) {
         .st-hero {
           flex-direction: column;
         }
@@ -1701,9 +1681,15 @@ class T3StatusCard extends T3BaseCard {
     const actObj = getStateObj(this._hass, hub, "last_activity");
     const latestObj = getStateObj(this._hass, hub, "latest_thread");
 
-    const threads = runObj?.attributes?.threads || [];
-    const nrun = Number(runObj?.state ?? threads.length) || 0;
+    const allThreads = runObj?.attributes?.threads || [];
+    const nrun = Number(runObj?.state ?? allThreads.length) || 0;
     const nwait = Number(waitObj?.state ?? 0) || 0;
+    // The running sensor counts sessions that wait too; "working" is the rest.
+    const nwork = Math.max(0, nrun - nwait);
+    // show_waiting: false leaves waiting sessions to the attention card next to it.
+    const isWaiting = (th) => th.status === "waiting" || Boolean(th.request);
+    const threads =
+      this._config.show_waiting === false ? allThreads.filter((th) => !isWaiting(th)) : allThreads;
     const ninbox = Number(inboxObj?.state ?? 0) || 0;
     const costToday = costObj && costObj.state !== "unavailable" && costObj.state !== "unknown"
       ? fmtUsd(costObj.state, lang)
@@ -1715,21 +1701,15 @@ class T3StatusCard extends T3BaseCard {
     let tone = "neutral";
     let heroIcon = "mdi:check-circle-outline";
     let headline = t.allCalm;
-    let badgeText = t.badgeCalm;
-    let pulse = false;
 
     if (nwait > 0) {
       tone = "amber";
       heroIcon = "mdi:hand-back-right-outline";
       headline = nwait === 1 ? t.waitingOne : t.waitingMany(nwait);
-      badgeText = t.badgeWaiting;
-      pulse = true;
-    } else if (nrun > 0) {
+    } else if (nwork > 0) {
       tone = "green";
       heroIcon = "mdi:robot-outline";
-      headline = nrun === 1 ? t.workingOne : t.workingMany(nrun);
-      badgeText = t.badgeActive;
-      pulse = true;
+      headline = nwork === 1 ? t.workingOne : t.workingMany(nwork);
     }
 
     const operate = this._canOperate(hub);
@@ -1737,8 +1717,8 @@ class T3StatusCard extends T3BaseCard {
     const threadCards = this._cap(threads, 2)
       .map((th) => {
         const sTone = toneForThread(th);
-        const isActive = ACTIVE_STATUSES.has(th.status);
         const url = safeUrl(th.url);
+        const statusLabel = t.statuses[th.status] || th.status;
         const dur = fmtDuration(th.run_started_at);
         const confirming = this._confirmStopId === th.thread_id;
         const stopping = this._busy.has(`stop:${th.thread_id}`);
@@ -1751,61 +1731,42 @@ class T3StatusCard extends T3BaseCard {
           <div class="st-thread">
             <div class="st-thread-top">
               <div class="st-thread-title-wrap">
-                <span class="t3-dot tone-${sTone} ${isActive ? "pulse" : ""}"></span>
                 ${
                   url
                     ? `<a class="t3-link st-thread-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(th.title)}</a>`
-                    : `<span class="st-thread-title"><strong>${esc(th.title)}</strong></span>`
+                    : `<span class="st-thread-title">${esc(th.title)}</span>`
                 }
               </div>
               <div class="st-thread-right">
-                ${
-                  dur
-                    ? `<span class="t3-badge tone-${sTone} t3-num"><ha-icon icon="mdi:timer-outline"></ha-icon>${esc(dur)}</span>`
-                    : `<span class="t3-badge tone-${sTone}">${esc(t.statuses[th.status] || th.status)}</span>`
-                }
+                <span class="t3-badge tone-${sTone} t3-num">${esc(reqKind ? t.askPrefix(reqKind) : statusLabel)}${dur ? ` · ${esc(dur)}` : ""}</span>
                 ${
                   operate && th.thread_id
-                    ? `<button class="t3-btn ${confirming ? "t3-btn-tone tone-red" : "t3-btn-icon"}" data-action="stop" data-thread-id="${esc(th.thread_id)}" title="${esc(t.stop)}" ${stopping ? "disabled" : ""}>
+                    ? `<button class="t3-btn ${confirming ? "t3-btn-tone tone-red" : "t3-btn-icon"}" data-action="stop" data-thread-id="${esc(th.thread_id)}" title="${esc(t.stop)}" aria-label="${esc(`${t.stop}: ${th.title || ""}`)}" ${stopping ? "disabled" : ""}>
                         <ha-icon icon="mdi:stop-circle-outline"></ha-icon>
                         ${confirming ? `<span>${esc(t.confirmStop)}</span>` : ""}
                       </button>`
                     : ""
                 }
-                ${
-                  url
-                    ? `<a class="t3-btn t3-btn-icon" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(t.open)}"><ha-icon icon="mdi:open-in-new"></ha-icon></a>`
-                    : ""
-                }
               </div>
             </div>
             <div class="st-thread-chips">
-              ${th.project ? `<span class="t3-chip"><ha-icon icon="mdi:folder-outline"></ha-icon>${esc(th.project)}</span>` : ""}
+              ${th.project ? `<span class="t3-chip">${esc(th.project)}</span>` : ""}
               ${
                 th.model
-                  ? `<span class="t3-chip t3-mono"><ha-icon icon="mdi:creation-outline"></ha-icon>${esc(th.model)}${th.effort ? ` · ${esc(th.effort)}` : ""}</span>`
+                  ? `<span class="t3-chip t3-mono">${esc(th.model)}${th.effort ? ` · ${esc(th.effort)}` : ""}</span>`
                   : ""
               }
-              ${th.branch ? `<span class="t3-chip t3-mono"><ha-icon icon="mdi:source-branch"></ha-icon>${esc(th.branch)}</span>` : ""}
-              ${prText ? `<span class="t3-badge tone-purple"><ha-icon icon="mdi:source-pull"></ha-icon>${esc(prText)}</span>` : ""}
+              ${th.branch ? `<span class="t3-chip t3-mono">${esc(th.branch)}</span>` : ""}
+              ${prText ? `<span class="t3-chip">${esc(prText)}</span>` : ""}
             </div>
-            ${
-              reqKind
-                ? `<div class="st-req-strip tone-${toneForRequest(th.request)}"><ha-icon icon="${iconForRequest(th.request)}"></ha-icon><span>${esc(t.askPrefix(reqKind))}</span></div>`
-                : ""
-            }
-            ${
-              th.goal
-                ? `<div class="st-goal"><ha-icon icon="mdi:target"></ha-icon><span class="st-goal-text">${esc(th.goal)}</span></div>`
-                : ""
-            }
+            ${th.goal ? `<div class="st-goal"><span class="st-goal-text">${esc(th.goal)}</span></div>` : ""}
           </div>
         `;
       })
       .join("");
 
     let latestHtml = "";
-    if (threads.length === 0 && latestObj?.state && latestObj.state !== "unavailable" && latestObj.state !== "unknown") {
+    if (allThreads.length === 0 && latestObj?.state && latestObj.state !== "unavailable" && latestObj.state !== "unknown") {
       const attrs = latestObj.attributes || {};
       const lUrl = safeUrl(attrs.url);
       const lAgo = fmtAgo(attrs.updated_at, lang);
@@ -1829,7 +1790,7 @@ class T3StatusCard extends T3BaseCard {
     this._ensureChrome(`
       <ha-card>
         <div class="t3-wrap">
-          ${this._errorMsg ? `<div class="t3-error-banner"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._errorMsg)}</span></div>` : ""}
+          ${this._errorMsg ? `<div class="t3-error-banner" role="alert"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._errorMsg)}</span></div>` : ""}
           <div class="st-hero">
             <div class="st-hero-left">
               <div class="st-hero-icon tone-${tone}">
@@ -1837,17 +1798,14 @@ class T3StatusCard extends T3BaseCard {
               </div>
               <div>
                 <h2 class="st-headline">${esc(headline)}</h2>
-                <div class="st-substrip">
-                  <span class="st-subitem"><ha-icon icon="mdi:inbox-outline"></ha-icon><span class="t3-num">${esc(t.inboxCount(ninbox))}</span></span>
-                  ${costToday !== null ? `<span class="st-subitem"><ha-icon icon="mdi:cash"></ha-icon><span class="t3-num">${esc(costToday)} ${esc(t.todayShort)}</span></span>` : ""}
-                  ${lastAgo ? `<span class="st-subitem"><ha-icon icon="mdi:clock-outline"></ha-icon><span class="t3-num">${esc(t.lastActivityPrefix)} ${esc(lastAgo)}</span></span>` : ""}
+                <div class="st-substrip t3-num">
+                  ${nwait > 0 && nwork > 0 ? `<span class="st-subitem">${esc(t.workingCount(nwork))}</span>` : ""}
+                  <span class="st-subitem">${esc(t.inboxCount(ninbox))}</span>
+                  ${costToday !== null ? `<span class="st-subitem">${esc(costToday)} ${esc(t.todayShort)}</span>` : ""}
+                  ${lastAgo ? `<span class="st-subitem">${esc(t.lastActivityPrefix)} ${esc(lastAgo)}</span>` : ""}
                 </div>
               </div>
             </div>
-            <span class="t3-badge tone-${tone}">
-              <span class="t3-dot tone-${tone} ${pulse ? "pulse" : ""}"></span>
-              <span>${esc(badgeText)}</span>
-            </span>
           </div>
           ${threads.length > 0 ? `<div class="st-threads">${threadCards}</div>` : latestHtml}
         </div>
@@ -1879,6 +1837,23 @@ class T3UsageCard extends T3BaseCard {
 
   _signature(hub) {
     return entityStateSig(this._hass, hub, [this._costKey(), this._tokensKey()]);
+  }
+
+  // The other usage cards show saved statistics offline; the per-model split
+  // is not saved, so say that instead of the generic offline card.
+  _renderOffline(_hub) {
+    const t = I18N[getLang(this._hass)];
+    this._ensureChrome(`
+      <ha-card>
+        <div class="t3-wrap">
+          <div class="t3-empty">
+            <div class="t3-icon-circle tone-neutral"><ha-icon icon="mdi:lan-disconnect"></ha-icon></div>
+            <div class="t3-empty-title">${esc(t.breakdownOfflineTitle)}</div>
+            <div class="t3-empty-sub">${esc(t.breakdownOfflineSub)}</div>
+          </div>
+        </div>
+      </ha-card>
+    `);
   }
 
   _extraStyles() {
@@ -1927,16 +1902,10 @@ class T3UsageCard extends T3BaseCard {
         font-size: 13px;
       }
 
-      .usg-pct-pill {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 1px 6px;
-        border-radius: 999px;
+      .usg-pct {
+        min-width: 36px;
+        text-align: right;
         color: var(--secondary-text-color);
-        background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
-        min-width: 38px;
-        text-align: center;
       }
 
       .usg-bar-track {
@@ -1980,44 +1949,27 @@ class T3UsageCard extends T3BaseCard {
         color: var(--primary-text-color);
       }
 
-      .usg-cache-box {
-        padding: 12px 14px;
-        border-radius: 10px;
-        background: color-mix(in srgb, var(--t3-green) 8%, transparent);
-        border: 1px solid color-mix(in srgb, var(--t3-green) 22%, transparent);
-      }
-
-      .usg-cache-top {
+      .usg-cache-line {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         justify-content: space-between;
-        gap: 10px;
         flex-wrap: wrap;
+        gap: 4px 10px;
         margin-bottom: 8px;
-      }
-
-      .usg-cache-left {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-
-      .usg-cache-pct {
-        font-size: 18px;
-        font-weight: 700;
-        color: var(--primary-text-color);
-        line-height: 1.1;
-      }
-
-      .usg-cache-sub {
-        font-size: 12px;
+        font-size: 13px;
         color: var(--secondary-text-color);
       }
 
+      .usg-cache-line strong {
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--primary-text-color);
+      }
+
       .usg-cache-track {
-        height: 5px;
+        height: 6px;
         border-radius: 999px;
-        background: color-mix(in srgb, var(--t3-green) 16%, transparent);
+        background: var(--t3-surface);
         overflow: hidden;
       }
 
@@ -2025,15 +1977,6 @@ class T3UsageCard extends T3BaseCard {
         height: 100%;
         border-radius: 999px;
         background: var(--t3-green);
-      }
-
-      .usg-tokens-foot {
-        margin-top: 8px;
-        font-size: 11.5px;
-        color: var(--secondary-text-color);
-        display: flex;
-        justify-content: space-between;
-        gap: 8px;
       }
     `;
   }
@@ -2081,7 +2024,13 @@ class T3UsageCard extends T3BaseCard {
     const hasCache =
       showCache && attrs.cache_hit_ratio !== undefined && attrs.cache_hit_ratio !== null;
     if (!showModels) topModels.length = 0;
-    if (!showProviders) providerEntries.length = 0;
+    // With one model per provider the provider list repeats the model amounts.
+    const sameAmounts = (a, b) =>
+      a.length === b.length &&
+      a.map(([, v]) => v.toFixed(2)).sort().join() === b.map(([, v]) => v.toFixed(2)).sort().join();
+    if (!showProviders || (topModels.length && sameAmounts(providerEntries, modelEntries))) {
+      providerEntries.length = 0;
+    }
 
     if (topModels.length === 0 && providerEntries.length === 0 && !hasCache) {
       this._ensureChrome(`
@@ -2103,11 +2052,8 @@ class T3UsageCard extends T3BaseCard {
           <div class="t3-section-label">${esc(t.modelsHeading)}</div>
           <div class="usg-models">
             ${topModels
-              .map(([name, val], idx) => {
-                const color =
-                  name === t.others
-                    ? MODEL_COLORS[5]
-                    : MODEL_COLORS[idx % (MODEL_COLORS.length - 1)];
+              .map(([name, val]) => {
+                const color = name === t.others ? OTHERS_COLOR : seriesColor(name);
                 const pct = totalModelCost > 0 ? (val / totalModelCost) * 100 : 0;
                 return `
                   <div>
@@ -2118,7 +2064,7 @@ class T3UsageCard extends T3BaseCard {
                       </div>
                       <div class="usg-model-vals t3-num">
                         <strong>${esc(fmtVal(val))}</strong>
-                        <span class="usg-pct-pill">${esc(pct > 0 && pct < 0.1 ? `<${fmtPct(0.001, lang)}` : fmtPct(pct / 100, lang, pct > 0 && pct < 1 ? 1 : 0))}</span>
+                        <span class="usg-pct">${esc(pct > 0 && pct < 0.1 ? `<${fmtPct(0.001, lang)}` : fmtPct(pct / 100, lang, pct > 0 && pct < 1 ? 1 : 0))}</span>
                       </div>
                     </div>
                     <div class="usg-bar-track">
@@ -2139,17 +2085,17 @@ class T3UsageCard extends T3BaseCard {
           <div class="t3-section-label">${esc(t.providersHeading)}</div>
           <div class="usg-stack-track">
             ${providerEntries
-              .map(([, val], idx) => {
+              .map(([name, val]) => {
                 const pct = totalProviderCost > 0 ? (val / totalProviderCost) * 100 : 0;
-                const color = PROVIDER_COLORS[idx % PROVIDER_COLORS.length];
+                const color = seriesColor(name);
                 return `<div class="usg-stack-seg" style="width: ${pct.toFixed(2)}%; background: ${color}"></div>`;
               })
               .join("")}
           </div>
           <div class="usg-legend">
             ${providerEntries
-              .map(([name, val], idx) => {
-                const color = PROVIDER_COLORS[idx % PROVIDER_COLORS.length];
+              .map(([name, val]) => {
+                const color = seriesColor(name);
                 return `
                   <span class="usg-legend-item t3-num">
                     <span class="t3-dot" style="background: ${color}"></span>
@@ -2164,43 +2110,16 @@ class T3UsageCard extends T3BaseCard {
       `
       : "";
 
-    const totalTok =
-      tokObj && tokObj.state !== "unavailable" && tokObj.state !== "unknown"
-        ? Number(tokObj.state)
-        : null;
     const hitPct = Math.max(0, Math.min(100, Number(attrs.cache_hit_ratio || 0) * 100));
     const cacheHtml = hasCache
       ? `
         <div class="usg-section">
-          <div class="usg-cache-box">
-            <div class="usg-cache-top">
-              <div class="usg-cache-left">
-                <div class="t3-icon-circle tone-green">
-                  <ha-icon icon="mdi:lightning-bolt"></ha-icon>
-                </div>
-                <div>
-                  <div class="usg-cache-pct t3-num">${esc(fmtPct(attrs.cache_hit_ratio, lang, 1))}</div>
-                  <div class="usg-cache-sub">${esc(t.cacheHitLabel)}</div>
-                </div>
-              </div>
-              ${
-                attrs.cache_savings_usd !== undefined
-                  ? `<span class="t3-badge tone-green t3-num">${esc(t.cacheSaved(fmtUsd(attrs.cache_savings_usd, lang)))}</span>`
-                  : ""
-              }
-            </div>
-            <div class="usg-cache-track">
-              <div class="usg-cache-fill" style="width: ${hitPct.toFixed(1)}%"></div>
-            </div>
-            ${
-              totalTok !== null
-                ? `<div class="usg-tokens-foot t3-num">
-                    <span>${esc(fmtCompact(totalTok, lang))} ${esc(t.tokensLabel)}</span>
-                    ${tokAttrs.sessions ? `<span>${esc(Number(tokAttrs.sessions) === 1 ? t.sessionOne : `${tokAttrs.sessions} ${t.sessions}`)}</span>` : ""}
-                  </div>`
-                : ""
-            }
+          <div class="t3-section-label">${esc(t.cacheHeading)}</div>
+          <div class="usg-cache-line t3-num">
+            <span><strong>${esc(fmtPct(attrs.cache_hit_ratio, lang, 1))}</strong> ${esc(t.cacheHitLabel)}</span>
+            ${attrs.cache_savings_usd !== undefined ? `<span>${esc(t.cacheSaved(fmtUsd(attrs.cache_savings_usd, lang)))}</span>` : ""}
           </div>
+          <div class="usg-cache-track"><div class="usg-cache-fill" style="width: ${hitPct.toFixed(1)}%"></div></div>
         </div>
       `
       : "";
@@ -2265,31 +2184,29 @@ class T3SessionsCard extends T3BaseCard {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 5px 11px;
+        min-height: 32px;
+        padding: 4px 12px;
         border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
+        font-size: 13px;
+        font-weight: 500;
         cursor: pointer;
-        color: var(--secondary-text-color);
-        background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
-        transition: all 0.15s ease;
+        color: var(--primary-text-color);
+        background: transparent;
+        border: 1px solid var(--t3-border);
+        transition: background 0.15s ease, border-color 0.15s ease;
       }
 
       .ses-pill:hover {
         background: var(--t3-surface-hover);
-        color: var(--primary-text-color);
       }
 
       .ses-pill.active {
-        color: var(--primary-color);
-        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-        border-color: color-mix(in srgb, var(--primary-color) 32%, transparent);
+        background: color-mix(in srgb, var(--primary-color) 16%, transparent);
+        border-color: var(--primary-color);
       }
 
       .ses-pill-count {
-        font-size: 11px;
-        opacity: 0.8;
+        color: var(--secondary-text-color);
       }
 
       .ses-table {
@@ -2299,10 +2216,8 @@ class T3SessionsCard extends T3BaseCard {
 
       .ses-table thead th {
         text-align: left;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
+        font-size: 13px;
+        font-weight: 500;
         color: var(--secondary-text-color);
         padding: 0 8px 9px;
         border-bottom: 1px solid var(--t3-border);
@@ -2321,14 +2236,6 @@ class T3SessionsCard extends T3BaseCard {
 
       .ses-table thead th.right {
         text-align: right;
-      }
-
-      .ses-row {
-        transition: background 0.12s ease;
-      }
-
-      .ses-row:hover {
-        background: var(--t3-surface);
       }
 
       .ses-row td {
@@ -2364,7 +2271,8 @@ class T3SessionsCard extends T3BaseCard {
 
       .ses-title {
         display: block;
-        font-size: 13.5px;
+        font-size: 14px;
+        font-weight: 500;
         line-height: 1.3;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2377,7 +2285,7 @@ class T3SessionsCard extends T3BaseCard {
         align-items: center;
         flex-wrap: wrap;
         gap: 6px;
-        font-size: 11.5px;
+        font-size: 12px;
         color: var(--secondary-text-color);
       }
 
@@ -2458,7 +2366,6 @@ class T3SessionsCard extends T3BaseCard {
         }
         .ses-row td.ses-col-status {
           grid-area: status;
-          padding-left: 44px !important;
           min-width: 0;
         }
         .ses-right {
@@ -2478,10 +2385,12 @@ class T3SessionsCard extends T3BaseCard {
     `;
   }
 
+  /** Filters do not overlap: a session waiting on you is not also "working". */
   _matchesFilter(th, filter) {
+    const waiting = th.status === "waiting" || Boolean(th.request);
     if (filter === "all") return true;
-    if (filter === "active") return ACTIVE_STATUSES.has(th.status);
-    if (filter === "waiting") return th.status === "waiting" || Boolean(th.request);
+    if (filter === "active") return ACTIVE_STATUSES.has(th.status) && !waiting;
+    if (filter === "waiting") return waiting;
     if (filter === "failed") return th.status === "failed" || th.status === "rolled_back";
     if (filter === "completed") return th.status === "completed";
     return true;
@@ -2506,7 +2415,7 @@ class T3SessionsCard extends T3BaseCard {
         <ha-card>
           <div class="t3-wrap">
             <div class="t3-empty">
-              <div class="t3-icon-circle tone-teal"><ha-icon icon="${empty.icon}"></ha-icon></div>
+              <div class="t3-icon-circle tone-neutral"><ha-icon icon="${empty.icon}"></ha-icon></div>
               <div class="t3-empty-title">${esc(empty.title)}</div>
             </div>
           </div>
@@ -2524,12 +2433,12 @@ class T3SessionsCard extends T3BaseCard {
     };
 
     const filters = [
-      { id: "all", label: t.filterAll, count: counts.all, show: true },
-      { id: "active", label: t.filterActive, count: counts.active, show: true },
-      { id: "waiting", label: t.filterWaiting, count: counts.waiting, show: counts.waiting > 0 },
-      { id: "failed", label: t.filterFailed, count: counts.failed, show: counts.failed > 0 },
-      { id: "completed", label: t.filterCompleted, count: counts.completed, show: true },
-    ].filter((f) => f.show);
+      { id: "all", label: t.filterAll, count: counts.all },
+      { id: "active", label: t.filterActive, count: counts.active },
+      { id: "waiting", label: t.filterWaiting, count: counts.waiting },
+      { id: "failed", label: t.filterFailed, count: counts.failed },
+      { id: "completed", label: t.filterCompleted, count: counts.completed },
+    ];
 
     if (!filters.some((f) => f.id === this._filter)) {
       this._filter = "all";
@@ -2540,7 +2449,6 @@ class T3SessionsCard extends T3BaseCard {
     const rowsHtml = this._cap(filtered, 3)
       .map((th) => {
         const tone = toneForThread(th);
-        const icon = iconForThread(th);
         const isActive = ACTIVE_STATUSES.has(th.status);
         const url = safeUrl(th.url);
         const dur = th.run_started_at ? fmtDuration(th.run_started_at) : "";
@@ -2555,33 +2463,25 @@ class T3SessionsCard extends T3BaseCard {
           <tr class="ses-row">
             <td class="ses-col-main">
               <div class="ses-main">
-                <div class="t3-icon-circle tone-${tone}">
-                  <ha-icon icon="${icon}"></ha-icon>
-                </div>
                 <div class="ses-title-col">
                   ${
                     url
                       ? `<a class="t3-link ses-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(th.title)}</a>`
-                      : `<span class="ses-title"><strong>${esc(th.title)}</strong></span>`
+                      : `<span class="ses-title">${esc(th.title)}</span>`
                   }
                   <div class="ses-sub">
-                    ${th.project ? `<span class="t3-chip ses-proj-mobile"><ha-icon icon="mdi:folder-outline"></ha-icon><span class="ses-proj-txt">${esc(th.project)}</span></span>` : ""}
+                    ${th.project ? `<span class="t3-chip ses-proj-mobile"><span class="ses-proj-txt">${esc(th.project)}</span></span>` : ""}
                     ${th.model ? `<span class="t3-mono">${esc(th.model)}</span>` : ""}
-                    ${th.open_prs ? `<span class="t3-badge tone-purple"><ha-icon icon="mdi:source-pull"></ha-icon>${th.open_prs}</span>` : ""}
-                    ${reqKind ? `<span class="t3-badge tone-${toneForRequest(th.request)}">${esc(t.askPrefix(reqKind))}</span>` : ""}
+                    ${th.open_prs ? `<span>· ${th.open_prs} ${th.open_prs === 1 ? t.prSingular : t.prPlural}</span>` : ""}
                   </div>
                 </div>
               </div>
             </td>
             <td class="ses-col-proj">
-              ${th.project ? `<span class="t3-chip" title="${esc(th.project)}"><ha-icon icon="mdi:folder-outline"></ha-icon><span class="ses-proj-txt">${esc(th.project)}</span></span>` : `<span class="t3-muted">—</span>`}
+              ${th.project ? `<span class="t3-chip" title="${esc(th.project)}"><span class="ses-proj-txt">${esc(th.project)}</span></span>` : `<span class="t3-muted">—</span>`}
             </td>
             <td class="ses-col-status">
-              <span class="t3-badge tone-${tone}">
-                <span class="t3-dot tone-${tone} ${isActive ? "pulse" : ""}"></span>
-                <span>${esc(statusLabel)}</span>
-                ${dur ? `<span class="t3-num">· ${esc(dur)}</span>` : ""}
-              </span>
+              <span class="t3-badge tone-${tone} t3-num">${esc(reqKind ? t.askPrefix(reqKind) : statusLabel)}${dur ? ` · ${esc(dur)}` : ""}</span>
             </td>
             <td class="ses-right t3-muted t3-num" style="font-size: 12px;">
               ${esc(ago || "—")}
@@ -2590,7 +2490,7 @@ class T3SessionsCard extends T3BaseCard {
               <div class="ses-actions">
                 ${
                   operate && isActive && th.thread_id
-                    ? `<button class="t3-btn ${confirming ? "t3-btn-tone tone-red" : "t3-btn-icon"}" data-action="stop" data-thread-id="${esc(th.thread_id)}" title="${esc(t.stop)}" ${stopping ? "disabled" : ""}>
+                    ? `<button class="t3-btn ${confirming ? "t3-btn-tone tone-red" : "t3-btn-icon"}" data-action="stop" data-thread-id="${esc(th.thread_id)}" title="${esc(t.stop)}" aria-label="${esc(`${t.stop}: ${th.title || ""}`)}" ${stopping ? "disabled" : ""}>
                         <ha-icon icon="mdi:stop-circle-outline"></ha-icon>
                         ${confirming ? `<span>${esc(t.confirmStop)}</span>` : ""}
                       </button>`
@@ -2599,14 +2499,9 @@ class T3SessionsCard extends T3BaseCard {
                 ${
                   operate && !isActive && th.thread_id && !th.settled &&
                   (this._sourceKey() === "inbox_sessions" || th.status === "failed" || th.status === "rolled_back")
-                    ? `<button class="t3-btn t3-btn-icon" data-action="settle" data-thread-id="${esc(th.thread_id)}" title="${esc(t.settle)}" ${settling ? "disabled" : ""}>
-                        <ha-icon icon="mdi:check-all"></ha-icon>
+                    ? `<button class="t3-btn t3-btn-icon" data-action="settle" data-thread-id="${esc(th.thread_id)}" title="${esc(t.settle)}" aria-label="${esc(`${t.settle}: ${th.title || ""}`)}" ${settling ? "disabled" : ""}>
+                        <ha-icon icon="mdi:check"></ha-icon>
                       </button>`
-                    : ""
-                }
-                ${
-                  url
-                    ? `<a class="t3-btn t3-btn-icon" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(t.open)}"><ha-icon icon="mdi:open-in-new"></ha-icon></a>`
                     : ""
                 }
               </div>
@@ -2619,12 +2514,12 @@ class T3SessionsCard extends T3BaseCard {
     this._ensureChrome(`
       <ha-card>
         <div class="t3-wrap">
-          ${this._errorMsg ? `<div class="t3-error-banner"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._errorMsg)}</span></div>` : ""}
+          ${this._errorMsg ? `<div class="t3-error-banner" role="alert"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${esc(this._errorMsg)}</span></div>` : ""}
           <div class="ses-filters">
             ${filters
               .map(
                 (f) => `
-                  <button class="ses-pill ${this._filter === f.id ? "active" : ""}" data-filter="${f.id}">
+                  <button class="ses-pill ${this._filter === f.id ? "active" : ""}" data-filter="${f.id}" aria-pressed="${this._filter === f.id}">
                     <span>${esc(f.label)}</span>
                     <span class="ses-pill-count t3-num">${f.count}</span>
                   </button>
@@ -2694,18 +2589,12 @@ class T3PrsCard extends T3BaseCard {
 
       .pr-item {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         justify-content: space-between;
-        gap: 10px;
+        gap: 12px;
         padding: 10px 12px;
-        border-radius: 10px;
+        border-radius: 12px;
         background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
-        transition: background 0.12s ease;
-      }
-
-      .pr-item:hover {
-        background: var(--t3-surface-hover);
       }
 
       .pr-left {
@@ -2730,54 +2619,59 @@ class T3PrsCard extends T3BaseCard {
       }
 
       .pr-title {
-        font-size: 13.5px;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.35;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
         overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 100%;
       }
 
       .pr-meta {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 6px;
-        font-size: 11.5px;
+        gap: 2px 0;
+        font-size: 12px;
         color: var(--secondary-text-color);
+        /* Same trick as the status strip: the leading dot of whichever item
+           starts a line falls in the clipped slot. */
+        margin-left: -14px;
+        clip-path: inset(0 0 0 14px);
+      }
+
+      .pr-meta > span { white-space: nowrap; }
+
+      .pr-meta > span::before {
+        content: "·";
+        display: inline-block;
+        width: 14px;
+        text-align: center;
       }
 
       .pr-diff {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 8px;
         flex-shrink: 0;
+        padding-top: 1px;
         font-family: var(--t3-mono);
-        font-size: 11.5px;
+        font-size: 12px;
+      }
+
+      .pr-add i,
+      .pr-del i {
+        font-style: normal;
         font-weight: 600;
       }
 
-      .pr-add {
-        padding: 2px 6px;
-        border-radius: 6px;
+      .pr-add i {
         color: var(--t3-green);
-        background: color-mix(in srgb, var(--t3-green) 12%, transparent);
       }
 
-      .pr-del {
-        padding: 2px 6px;
-        border-radius: 6px;
+      .pr-del i {
         color: var(--t3-red);
-        background: color-mix(in srgb, var(--t3-red) 12%, transparent);
-      }
-
-      @container (max-width: 440px) {
-        .pr-item {
-          flex-direction: column;
-          align-items: stretch;
-        }
-        .pr-diff {
-          justify-content: flex-end;
-        }
       }
     `;
   }
@@ -2809,34 +2703,33 @@ class T3PrsCard extends T3BaseCard {
             ${this._cap(prs, 3)
               .map((pr) => {
                 const url = safeUrl(pr.url);
-                const tone = pr.draft ? "neutral" : "green";
                 const ref = pr.repository ? `${pr.repository}#${pr.number}` : `#${pr.number || ""}`;
                 const ago = fmtAgo(pr.updated_at, lang);
+                // The project is usually the repository's name: say it only when it differs.
+                const repoName = String(pr.repository || "").split("/").pop();
+                const project = pr.project && pr.project !== repoName ? pr.project : "";
                 return `
                   <div class="pr-item">
                     <div class="pr-left">
-                      <div class="t3-icon-circle tone-${tone}">
-                        <ha-icon icon="mdi:source-pull"></ha-icon>
-                      </div>
                       <div class="pr-body">
                         <div class="pr-title-row">
                           ${
                             url
-                              ? `<a class="t3-link pr-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(pr.title || ref)}</a>`
-                              : `<span class="pr-title"><strong>${esc(pr.title || ref)}</strong></span>`
+                              ? `<a class="t3-link pr-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(pr.title || ref)}">${esc(pr.title || ref)}</a>`
+                              : `<span class="pr-title">${esc(pr.title || ref)}</span>`
                           }
                           ${pr.draft ? `<span class="t3-badge tone-neutral">${esc(t.draft)}</span>` : ""}
                         </div>
                         <div class="pr-meta">
                           <span class="t3-mono">${esc(ref)}</span>
-                          ${pr.project ? `<span>· ${esc(pr.project)}</span>` : ""}
-                          ${ago ? `<span class="t3-num">· ${esc(ago)}</span>` : ""}
+                          ${project ? `<span>${esc(project)}</span>` : ""}
+                          ${ago ? `<span class="t3-num">${esc(ago)}</span>` : ""}
                         </div>
                       </div>
                     </div>
                     <div class="pr-diff t3-num">
-                      <span class="pr-add">+${Number(pr.additions || 0)}</span>
-                      <span class="pr-del">−${Number(pr.deletions || 0)}</span>
+                      <span class="pr-add"><i>+</i>${Number(pr.additions || 0)}</span>
+                      <span class="pr-del"><i>−</i>${Number(pr.deletions || 0)}</span>
                     </div>
                   </div>
                 `;
@@ -2906,26 +2799,25 @@ class T3ProjectsCard extends T3BaseCard {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 5px 11px;
+        min-height: 32px;
+        padding: 4px 12px;
         border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
+        font-size: 13px;
+        font-weight: 500;
         cursor: pointer;
-        color: var(--secondary-text-color);
-        background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
-        transition: all 0.15s ease;
+        color: var(--primary-text-color);
+        background: transparent;
+        border: 1px solid var(--t3-border);
+        transition: background 0.15s ease, border-color 0.15s ease;
       }
 
       .prj-pill:hover {
         background: var(--t3-surface-hover);
-        color: var(--primary-text-color);
       }
 
       .prj-pill.active {
-        color: var(--primary-color);
-        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-        border-color: color-mix(in srgb, var(--primary-color) 32%, transparent);
+        background: color-mix(in srgb, var(--primary-color) 16%, transparent);
+        border-color: var(--primary-color);
       }
 
       .prj-search {
@@ -2948,8 +2840,9 @@ class T3ProjectsCard extends T3BaseCard {
         width: 100%;
         font: inherit;
         font-size: 13px;
+        min-height: 36px;
         padding: 6px 10px 6px 32px;
-        border-radius: 999px;
+        border-radius: 8px;
         border: 1px solid var(--t3-border);
         background: var(--t3-surface);
         color: var(--primary-text-color);
@@ -2969,10 +2862,8 @@ class T3ProjectsCard extends T3BaseCard {
 
       .prj-table thead th {
         text-align: left;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
+        font-size: 13px;
+        font-weight: 500;
         color: var(--secondary-text-color);
         padding: 0 10px 9px;
         border-bottom: 1px solid var(--t3-border);
@@ -2984,14 +2875,6 @@ class T3ProjectsCard extends T3BaseCard {
 
       .prj-table thead th.right {
         text-align: right;
-      }
-
-      .prj-row {
-        transition: background 0.12s ease;
-      }
-
-      .prj-row:hover {
-        background: var(--t3-surface);
       }
 
       .prj-row td {
@@ -3009,8 +2892,8 @@ class T3ProjectsCard extends T3BaseCard {
         align-items: center;
         gap: 10px;
         min-width: 0;
-        font-size: 13.5px;
-        font-weight: 600;
+        font-size: 14px;
+        font-weight: 500;
         color: var(--primary-text-color);
       }
 
@@ -3183,9 +3066,9 @@ class T3ProjectsCard extends T3BaseCard {
     filtersEl.innerHTML = filterDefs
       .map(
         (f) => `
-          <button class="prj-pill ${this._filter === f.id ? "active" : ""}" data-pfilter="${f.id}">
+          <button class="prj-pill ${this._filter === f.id ? "active" : ""}" data-pfilter="${f.id}" aria-pressed="${this._filter === f.id}">
             <span>${esc(f.label)}</span>
-            <span class="t3-num" style="opacity:0.75">${f.count}</span>
+            <span class="t3-num t3-muted">${f.count}</span>
           </button>
         `
       )
@@ -3227,15 +3110,12 @@ class T3ProjectsCard extends T3BaseCard {
               .map((r) => {
                 let tone = "neutral";
                 let stateLabel = t.projStateIdle;
-                let pulse = false;
                 if (r.waiting > 0) {
                   tone = "amber";
                   stateLabel = t.projStateWaiting;
-                  pulse = true;
                 } else if (r.running > 0) {
                   tone = "green";
                   stateLabel = t.projStateWorking;
-                  pulse = true;
                 } else if (r.failed > 0) {
                   tone = "red";
                   stateLabel = t.projStateFailed;
@@ -3247,7 +3127,7 @@ class T3ProjectsCard extends T3BaseCard {
                   <tr class="prj-row">
                     <td class="prj-c-name">
                       <div class="prj-name">
-                        <span class="t3-dot tone-${tone} ${pulse ? "pulse" : ""}"></span>
+                        <span class="t3-dot tone-${tone}"></span>
                         <span class="prj-name-txt" title="${esc(r.project)}">${esc(r.project)}</span>
                       </div>
                     </td>
@@ -3255,10 +3135,10 @@ class T3ProjectsCard extends T3BaseCard {
                       <span class="t3-badge tone-${tone}">${esc(stateLabel)}</span>
                     </td>
                     <td class="prj-center t3-num prj-c-run${r.running > 0 ? "" : " prj-empty"}">
-                      ${r.running > 0 ? `<span class="t3-badge tone-green" title="${esc(t.colRunning)}"><ha-icon icon="mdi:play-circle-outline"></ha-icon>${r.running}</span>` : `<span class="t3-muted">—</span>`}
+                      ${r.running > 0 ? `<span class="t3-badge tone-green" title="${esc(t.colRunning)}">${r.running}</span>` : `<span class="t3-muted">—</span>`}
                     </td>
                     <td class="prj-center t3-num prj-c-inbox${r.inbox > 0 ? "" : " prj-empty"}">
-                      ${r.inbox > 0 ? `<span class="t3-badge tone-blue" title="${esc(t.colInbox)}"><ha-icon icon="mdi:inbox-outline"></ha-icon>${r.inbox}</span>` : `<span class="t3-muted">—</span>`}
+                      ${r.inbox > 0 ? `<span class="t3-badge tone-blue" title="${esc(t.colInbox)}">${r.inbox}</span>` : `<span class="t3-muted">—</span>`}
                     </td>
                     <td class="prj-right t3-num prj-c-total">
                       <div class="prj-total-cell">
@@ -3320,9 +3200,8 @@ class T3ProvidersCard extends T3BaseCard {
 
       .prv-row {
         padding: 10px 12px;
-        border-radius: 10px;
+        border-radius: 12px;
         background: var(--t3-surface);
-        border: 1px solid var(--t3-divider);
         cursor: pointer;
         transition: background 0.12s ease;
       }
@@ -3351,12 +3230,6 @@ class T3ProvidersCard extends T3BaseCard {
         margin-left: auto;
       }
 
-      @container (max-width: 300px) {
-        .prv-left > .t3-icon-circle {
-          display: none;
-        }
-      }
-
       .prv-info {
         min-width: 0;
         flex: 1;
@@ -3371,8 +3244,8 @@ class T3ProvidersCard extends T3BaseCard {
       }
 
       .prv-name {
-        font-size: 13.5px;
-        font-weight: 600;
+        font-size: 14px;
+        font-weight: 500;
         color: var(--primary-text-color);
       }
 
@@ -3380,7 +3253,7 @@ class T3ProvidersCard extends T3BaseCard {
         display: flex;
         align-items: center;
         gap: 7px;
-        font-size: 12px;
+        font-size: 13px;
         color: var(--secondary-text-color);
       }
 
@@ -3393,15 +3266,15 @@ class T3ProvidersCard extends T3BaseCard {
         display: flex;
         align-items: flex-start;
         gap: 7px;
-        color: var(--tone);
+        color: var(--primary-text-color);
         background: color-mix(in srgb, var(--tone) 10%, transparent);
-        border: 1px solid color-mix(in srgb, var(--tone) 22%, transparent);
       }
 
       .prv-msg ha-icon {
-        --mdc-icon-size: 15px;
+        --mdc-icon-size: 16px;
         margin-top: 1px;
         flex-shrink: 0;
+        color: var(--tone);
       }
     `;
   }
@@ -3443,6 +3316,15 @@ class T3ProvidersCard extends T3BaseCard {
       error: "red",
       disabled: "neutral",
     };
+    // Offline the entity loses its attributes: its friendly name is then
+    // "<server> Provider <name>"; keep only the provider's name.
+    const device = this._hass?.devices?.[hub.deviceId];
+    const deviceName = device?.name_by_user || device?.name || "";
+    const cleanName = (raw) => {
+      let n = String(raw || "");
+      if (deviceName && n.startsWith(`${deviceName} `)) n = n.slice(deviceName.length + 1);
+      return n.replace(/^(Provider|Proveedor)\s+/i, "");
+    };
     const iconMap = {
       ready: "mdi:check-circle-outline",
       warning: "mdi:alert-outline",
@@ -3461,7 +3343,7 @@ class T3ProvidersCard extends T3BaseCard {
                 const tone = toneMap[st] || "neutral";
                 const icon = iconMap[st] || "mdi:help-circle-outline";
                 const label = t.providerStatuses[st] || st;
-                const name = attrs.displayName || attrs.friendly_name || s.entity_id;
+                const name = attrs.displayName || cleanName(attrs.friendly_name) || s.entity_id;
                 const ver = attrs.version || "";
                 const totalSessions = Number(attrs.sessions || 0);
                 const runSessions = Number(attrs.running_sessions || 0);
@@ -3471,21 +3353,15 @@ class T3ProvidersCard extends T3BaseCard {
                   <div class="prv-row" data-action="more-info" data-entity-id="${esc(s.entity_id)}">
                     <div class="prv-top">
                       <div class="prv-left">
-                        <div class="t3-icon-circle tone-${tone}">
-                          <ha-icon icon="${icon}"></ha-icon>
-                        </div>
                         <div class="prv-info">
                           <div class="prv-name-row">
                             <span class="prv-name">${esc(name)}</span>
                             ${ver ? `<span class="t3-chip t3-mono">${esc(ver)}</span>` : ""}
                           </div>
                           <div class="prv-sub t3-num">
-                            <span>${totalSessions === 1 ? esc(t.sessionOne) : `${totalSessions} ${esc(t.sessions)}`}</span>
-                            ${
-                              runSessions > 0
-                                ? `<span class="t3-badge tone-green"><span class="t3-dot tone-green pulse"></span>${runSessions}</span>`
-                                : ""
-                            }
+                            <span>${totalSessions === 1 ? esc(t.sessionOne) : `${totalSessions} ${esc(t.sessions)}`}${
+                              runSessions > 0 ? ` · ${esc(t.runningCount(runSessions))}` : ""
+                            }</span>
                           </div>
                         </div>
                       </div>
@@ -3526,12 +3402,12 @@ const USAGE_TEXT = {
     perDay: "Per day",
     byModel: "By model",
     others: "Others",
-    spent: "Spent",
-    forecast: "Forecast",
-    dailyAvg: "Daily average",
+    spent: "Spent this month",
+    forecast: "Month-end estimate",
+    dailyAvg: "Daily average this month",
     todayLabel: "Today",
-    monthTokens: "This month",
-    average: "avg",
+    monthTokens: "Tokens this month",
+    average: (n) => `${n}-day average`,
     lastDays: (n) => `Last ${n} days`,
     noData: "No usage data yet",
     peak: "Peak",
@@ -3553,12 +3429,12 @@ const USAGE_TEXT = {
     perDay: "Por día",
     byModel: "Por modelo",
     others: "Otros",
-    spent: "Gastado",
-    forecast: "Previsión",
-    dailyAvg: "Media diaria",
+    spent: "Gastado este mes",
+    forecast: "Estimación a fin de mes",
+    dailyAvg: "Media diaria del mes",
     todayLabel: "Hoy",
-    monthTokens: "Este mes",
-    average: "media",
+    monthTokens: "Tokens este mes",
+    average: (n) => `media de ${n} días`,
     lastDays: (n) => `Últimos ${n} días`,
     noData: "Aún no hay datos de uso",
     peak: "Máximo",
@@ -3577,21 +3453,21 @@ const SPLIT_COLORS = {
 
 const USAGE_STYLES = `
   .use-hero { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .use-hero-num { font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--primary-text-color); }
+  .use-hero-num { font-size: 30px; font-weight: 500; line-height: 1.1; color: var(--primary-text-color); }
   .use-hero-unit { font-size: 14px; color: var(--secondary-text-color); }
-  .use-hero-sub { margin-top: 4px; font-size: 12.5px; color: var(--secondary-text-color); }
+  .use-hero-sub { margin-top: 4px; font-size: 13px; color: var(--secondary-text-color); }
   .use-section + .use-section, .use-hero-block + .use-section {
     margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--t3-divider);
   }
-  .use-stack { height: 10px; border-radius: 999px; background: var(--t3-surface);
+  .use-stack { height: 8px; border-radius: 999px; background: var(--t3-surface);
     overflow: hidden; display: flex; gap: 2px; margin-bottom: 10px; }
   .use-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px 18px; }
-  .use-legend-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+  .use-legend-item { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
   .use-legend-item .t3-dot { flex-shrink: 0; }
   .use-legend-item .lbl { color: var(--secondary-text-color); white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .use-legend-item .val { margin-left: auto; font-weight: 600; color: var(--primary-text-color); flex-shrink: 0; }
-  .use-legend-item .pct { font-size: 11px; color: var(--secondary-text-color); min-width: 30px;
+  .use-legend-item .val { margin-left: auto; font-weight: 500; color: var(--primary-text-color); flex-shrink: 0; }
+  .use-legend-item .pct { font-size: 12px; color: var(--secondary-text-color); min-width: 30px;
     text-align: right; flex-shrink: 0; }
   .use-rows { display: flex; flex-direction: column; gap: 10px; }
   .use-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-size: 13px; }
@@ -3606,33 +3482,22 @@ const USAGE_STYLES = `
   .use-chart rect.bar.today { opacity: 1; fill: var(--use-bar-today, var(--use-bar, var(--t3-blue))); }
   .use-chart rect.bar:hover { opacity: 1; }
   .use-chart line.avg { stroke: var(--secondary-text-color); stroke-dasharray: 4 4; stroke-width: 1; opacity: 0.7; }
-  .use-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--secondary-text-color); }
+  .use-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--secondary-text-color); }
   .use-chart-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
-    gap: 2px 10px; margin-bottom: 10px; font-size: 12px; color: var(--secondary-text-color); }
+    gap: 2px 10px; margin-bottom: 10px; font-size: 13px; color: var(--secondary-text-color); }
   .use-chart-head > span { white-space: nowrap; }
-  .use-chart-head strong { color: var(--primary-text-color); font-size: 13px; }
-  .use-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .use-chart-head strong { color: var(--primary-text-color); font-weight: 500; }
+  .use-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
   @container (min-width: 620px) { .use-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @container (max-width: 330px) {
-    .use-stats { gap: 8px; }
-    .use-stat { padding: 10px 12px; }
-    .use-stat .t3-icon-circle { display: none; }
-    .use-stat-value { font-size: 16px; }
-  }
-  .use-stat { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px;
-    background: var(--t3-surface); border: 1px solid var(--t3-divider); cursor: pointer; min-width: 0; }
+  .use-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin: 0 -10px;
+    border-radius: 8px; cursor: pointer; min-width: 0; }
   .use-stat:hover { background: var(--t3-surface-hover); }
-  .use-stat-label { font-size: 12.5px; color: var(--secondary-text-color); white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; }
-  .use-stat-value { font-size: 17px; font-weight: 700; color: var(--primary-text-color); white-space: nowrap; }
-  .use-saved { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 2px 8px;
-    border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--t3-amber);
-    background: color-mix(in srgb, var(--t3-amber) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--t3-amber) 26%, transparent); }
-  .use-saved ha-icon { --mdc-icon-size: 13px; }
+  .use-stat-label { font-size: 13px; line-height: 1.3; color: var(--secondary-text-color); }
+  .use-stat-value { font-size: 22px; font-weight: 500; line-height: 1.2; color: var(--primary-text-color); white-space: nowrap; }
+  .use-saved { margin-bottom: 12px; }
   :host([compact]) .use-hero-num { font-size: 24px; }
-  :host([compact]) .use-stat { padding: 8px 10px; gap: 10px; }
-  :host([compact]) .use-stats { gap: 8px; }
+  :host([compact]) .use-stat { padding: 4px 10px; }
+  :host([compact]) .use-stat-value { font-size: 18px; }
 `;
 
 function usageText(hass) {
@@ -3703,7 +3568,8 @@ function barChartHtml(series, { fmt, lang, showAverage = true, title = "" }) {
   const avg = series.reduce((a, [, v]) => a + v, 0) / n;
   const bars = series
     .map(([day, v], i) => {
-      const bh = max > 0 ? Math.max(v > 0 ? 1.5 : 0, (v / max) * h) : 0;
+      // A hairline keeps tiny days visible without inflating them.
+      const bh = max > 0 ? Math.max(v > 0 ? 0.6 : 0, (v / max) * h) : 0;
       return `<rect class="bar${day === lastDay ? " today" : ""}" x="${i * w + 1.5}" y="${(h - bh).toFixed(2)}" width="${w - 3}" height="${bh.toFixed(2)}" rx="1.5"><title>${esc(fmtDay(day, lang))}: ${esc(fmt(v))}</title></rect>`;
     })
     .join("");
@@ -3717,7 +3583,7 @@ function barChartHtml(series, { fmt, lang, showAverage = true, title = "" }) {
       <div class="use-chart-head">
         <span>${esc(title)}</span>
         <span>${esc(ut.peak)} <strong class="t3-num">${esc(fmt(max))}</strong>${
-          showAverage && avg > 0 ? ` · ${esc(ut.average)} <strong class="t3-num">${esc(fmt(avg))}</strong>` : ""
+          showAverage && avg > 0 ? ` · ${esc(ut.average(n))} <strong class="t3-num">${esc(fmt(avg))}</strong>` : ""
         }</span>
       </div>
       <svg viewBox="0 0 ${n * w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(title)}">${bars}${avgLine}</svg>
@@ -3736,8 +3602,8 @@ function rankedRowsHtml(entries, { fmt, maxItems, othersLabel }) {
   const rest = sorted.slice(maxItems).reduce((a, [, v]) => a + v, 0);
   if (rest > 0) top.push([othersLabel, rest]);
   return `<div class="use-rows">${top
-    .map(([name, v], idx) => {
-      const color = name === othersLabel ? MODEL_COLORS[5] : MODEL_COLORS[idx % (MODEL_COLORS.length - 1)];
+    .map(([name, v]) => {
+      const color = name === othersLabel ? OTHERS_COLOR : seriesColor(name);
       const pct = total > 0 ? (v / total) * 100 : 0;
       return `
         <div>
@@ -3939,7 +3805,7 @@ function savedMonth(byDay, today) {
 }
 
 function savedBadgeHtml(ut) {
-  return `<div class="use-saved"><ha-icon icon="mdi:lan-disconnect"></ha-icon>${esc(ut.saved)}</div>`;
+  return `<div class="use-saved"><span class="t3-badge tone-amber">${esc(ut.saved)}</span></div>`;
 }
 
 /**
@@ -3999,7 +3865,7 @@ class T3TokensCard extends T3BaseCard {
       const total = cfg.period === "today" ? month.today : month.total;
       const chart =
         cfg.show_chart !== false
-          ? `<div class="use-section" style="--use-bar:${esc(safeCssColor(cfg.color) || "var(--t3-purple)")}">${barChartHtml(
+          ? `<div class="use-section" style="--use-bar:${esc(cssColor(cfg.color) || "var(--t3-purple)")}">${barChartHtml(
               dailySeries(byDay, days, savedLastDay(byDay, this._hass)),
               { fmt, lang, title: `${ut.perDay} · ${ut.lastDays(days)}` }
             )}</div>`
@@ -4031,9 +3897,6 @@ class T3TokensCard extends T3BaseCard {
     const fmt = (v) => fmtCompact(v, lang);
     const subParts = [cfg.period === "today" ? ut.today : ut.thisMonth];
     if (a.sessions) subParts.push(ut.sessions(a.sessions));
-    if (a.cache_hit_ratio !== undefined && a.cache_hit_ratio !== null) {
-      subParts.push(ut.cacheHit(fmtPct(a.cache_hit_ratio, lang, 1)));
-    }
     const hero = `
       <div class="use-hero-block" data-action="more-info" data-entity-id="${esc(obj.entity_id)}" style="cursor:pointer">
         <div class="use-hero"><span class="use-hero-num t3-num">${esc(fmt(total))}</span><span class="use-hero-unit">${esc(ut.tokens)}</span></div>
@@ -4078,7 +3941,7 @@ class T3TokensCard extends T3BaseCard {
       const byDay = month.tokens_history || month.tokens_by_day;
       const days = clampNumber(cfg.days, 7, 60, 30);
       if (byDay && Object.keys(byDay).length) {
-        const bar = esc(safeCssColor(cfg.color) || "var(--t3-purple)");
+        const bar = esc(cssColor(cfg.color) || "var(--t3-purple)");
         chart = `<div class="use-section" style="--use-bar:${bar}">${barChartHtml(dailySeries(byDay, days, month.usage_day || todayKey(this._hass)), {
           fmt,
           lang,
@@ -4136,13 +3999,10 @@ class T3SummaryCard extends T3BaseCard {
       <ha-card><div class="t3-wrap">${badge}<div class="use-stats">
         ${stats
           .map(
-            ([label, value, icon, tone, obj]) => `
+            ([label, value, , , obj]) => `
             <div class="use-stat"${obj ? ` data-action="more-info" data-entity-id="${esc(obj.entity_id || "")}"` : ' style="cursor:default"'}>
-              <div class="t3-icon-circle ${tone}"><ha-icon icon="${icon}"></ha-icon></div>
-              <div style="min-width:0">
-                <div class="use-stat-label">${esc(label)}</div>
-                <div class="use-stat-value t3-num">${esc(value)}</div>
-              </div>
+              <div class="use-stat-label">${esc(label)}</div>
+              <div class="use-stat-value t3-num">${esc(value)}</div>
             </div>`
           )
           .join("")}
@@ -4261,7 +4121,7 @@ class T3DailyChartCard extends T3BaseCard {
     const days = clampNumber(cfg.days, 7, 60, 30);
     const fmt = (v) => (byTokens ? fmtCompact(v, lang) : fmtUsd(v, lang));
     const height = clampNumber(cfg.height, 80, 400, 140);
-    const userColor = safeCssColor(cfg.color);
+    const userColor = cssColor(cfg.color);
     const color = userColor ? `--use-bar:${esc(userColor)};` : byTokens ? "--use-bar: var(--t3-purple);" : "";
     return `
       <ha-card><div class="t3-wrap" style="--use-chart-h:${height}px;${color}">${badge}
@@ -4278,53 +4138,120 @@ class T3DailyChartCard extends T3BaseCard {
 /* ============================================================================
  * Visual editors (Home Assistant renders these with ha-form)
  * ========================================================================== */
-const EDITOR_LABELS = {
-  title: "Title",
-  device_id: "T3 Code instance",
-  period: "Period",
-  metric: "Measure",
-  max_models: "Models to list",
-  show_models: "Show models",
-  show_providers: "Show providers",
-  show_cache: "Show cache efficiency",
-  show_split: "Show token mix",
-  show_chart: "Show per-day chart",
-  show_average: "Show average line",
-  days: "Days to show",
-  height: "Chart height (px)",
-  color: "Bar color",
-  hide_when_empty: "Hide when there's nothing pending",
-  source: "Sessions to list",
-  appearance: "Style",
-  compact: "Compact",
-  max_items: "Maximum rows",
+const EDITOR_TEXT = {
+  en: {
+    labels: {
+      title: "Title",
+      device_id: "T3 Code instance",
+      period: "Period",
+      metric: "Measure",
+      max_models: "Models to list",
+      show_models: "Show models",
+      show_providers: "Show providers",
+      show_cache: "Show cache",
+      show_split: "Show token mix",
+      show_chart: "Show per-day chart",
+      show_average: "Show average line",
+      show_waiting: "List waiting sessions",
+      days: "Days to show",
+      height: "Chart height (px)",
+      color: "Bar colour",
+      hide_when_empty: "Hide when there's nothing pending",
+      source: "Sessions to list",
+      appearance: "Style",
+      compact: "Compact",
+      max_items: "Maximum rows",
+      statistic_id: "Statistic for offline data",
+    },
+    helpers: {
+      title: "Optional heading shown at the top of the card.",
+      device_id: "Only needed if you have more than one T3 Code server.",
+      appearance: "Flat drops the shadow and border; transparent also the background (good inside Bubble Card pop-ups and stacks).",
+      max_items: "Leave empty to show every row.",
+      show_waiting: "Turn off when a Needs you card already lists them.",
+      statistic_id: "Only if you renamed the server: e.g. t3code:my_pc_daily_cost.",
+    },
+    appearanceTitle: "Appearance",
+    advancedTitle: "Advanced",
+    options: {
+      month: "This month", today: "Today", cost: "Cost", tokens: "Tokens",
+      card: "Card", flat: "Flat", transparent: "Transparent",
+      inbox: "Inbox", running: "Working", failed: "Failed",
+    },
+  },
+  es: {
+    labels: {
+      title: "Título",
+      device_id: "Instancia de T3 Code",
+      period: "Periodo",
+      metric: "Medida",
+      max_models: "Modelos a mostrar",
+      show_models: "Mostrar modelos",
+      show_providers: "Mostrar proveedores",
+      show_cache: "Mostrar caché",
+      show_split: "Mostrar reparto de tokens",
+      show_chart: "Mostrar gráfico por día",
+      show_average: "Mostrar línea de media",
+      show_waiting: "Listar sesiones en espera",
+      days: "Días a mostrar",
+      height: "Altura del gráfico (px)",
+      color: "Color de las barras",
+      hide_when_empty: "Ocultar cuando no haya nada pendiente",
+      source: "Sesiones a listar",
+      appearance: "Estilo",
+      compact: "Compacta",
+      max_items: "Máximo de filas",
+      statistic_id: "Estadística para datos sin conexión",
+    },
+    helpers: {
+      title: "Encabezado opcional en la parte superior de la tarjeta.",
+      device_id: "Solo hace falta si tienes más de un servidor de T3 Code.",
+      appearance: "Plana quita la sombra y el borde; transparente también el fondo (útil dentro de pop-ups de Bubble Card y pilas).",
+      max_items: "Déjalo vacío para mostrar todas las filas.",
+      show_waiting: "Desactívalo si ya hay una tarjeta Te necesita que las muestra.",
+      statistic_id: "Solo si renombraste el servidor: p. ej. t3code:mi_pc_daily_cost.",
+    },
+    appearanceTitle: "Apariencia",
+    advancedTitle: "Avanzado",
+    options: {
+      month: "Este mes", today: "Hoy", cost: "Coste", tokens: "Tokens",
+      card: "Tarjeta", flat: "Plana", transparent: "Transparente",
+      inbox: "Bandeja", running: "Trabajando", failed: "Fallidas",
+    },
+  },
 };
 
-const EDITOR_HELPERS = {
-  title: "Optional heading shown at the top of the card.",
-  device_id: "Only needed if you have more than one T3 Code server.",
-  color: "Any CSS color, e.g. #22c55e or var(--accent-color).",
-  appearance: "Flat drops the shadow and border; transparent also the background (good inside Bubble Card pop-ups and stacks).",
-  max_items: "Leave empty to show every row.",
-};
+/** A select field whose option labels follow Home Assistant's language. */
+function selectField(name, values, tx) {
+  return {
+    name,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: tx.options[value] || value })) } },
+  };
+}
 
 const F = {
   title: { name: "title", selector: { text: {} } },
   device: { name: "device_id", selector: { device: { filter: { integration: CARD_PREFIX } } } },
-  period: {
-    name: "period",
-    selector: { select: { mode: "dropdown", options: [{ value: "month", label: "This month" }, { value: "today", label: "Today" }] } },
-  },
-  metric: {
-    name: "metric",
-    selector: { select: { mode: "dropdown", options: [{ value: "cost", label: "Cost" }, { value: "tokens", label: "Tokens" }] } },
-  },
-  maxModels: { name: "max_models", selector: { number: { min: 1, max: 15, mode: "box" } } },
+  period: (tx) => selectField("period", ["month", "today"], tx),
+  metric: (tx) => selectField("metric", ["cost", "tokens"], tx),
+  maxModels: { name: "max_models", selector: { number: { min: 1, max: SERIES_COLORS.length, mode: "box" } } },
   days: { name: "days", selector: { number: { min: 7, max: 60, mode: "slider" } } },
   bool: (name) => ({ name, selector: { boolean: {} } }),
   maxItems: { name: "max_items", selector: { number: { min: 1, max: 50, mode: "box" } } },
-  color: { name: "color", selector: { text: {} } },
+  // Home Assistant's colour picker; its names become theme colours (see cssColor).
+  color: { name: "color", selector: { ui_color: {} } },
+  statisticId: { name: "statistic_id", selector: { text: {} } },
 };
+
+/**
+ * A colour from the card config: Home Assistant colour names ("red",
+ * "deep-orange", "primary") become theme variables, CSS colours pass through.
+ */
+function cssColor(value) {
+  const text = safeCssColor(value);
+  if (/^[a-z]+(-[a-z]+)*$/.test(text) && text !== "none") return `var(--${text}-color, ${text})`;
+  return text;
+}
 
 const LIST_CARDS = new Set([
   "T3AttentionCard",
@@ -4335,95 +4262,77 @@ const LIST_CARDS = new Set([
   "T3ProvidersCard",
 ]);
 
-function appearanceSection(cls) {
+function appearanceSection(cls, tx) {
   return {
     type: "expandable",
     name: "",
     flatten: true,
-    title: "Appearance",
+    title: tx.appearanceTitle,
     icon: "mdi:palette-outline",
     schema: [
-      {
-        name: "appearance",
-        selector: {
-          select: {
-            mode: "dropdown",
-            options: [
-              { value: "card", label: "Card" },
-              { value: "flat", label: "Flat" },
-              { value: "transparent", label: "Transparent" },
-            ],
-          },
-        },
-      },
+      selectField("appearance", ["card", "flat", "transparent"], tx),
       F.bool("compact"),
       ...(LIST_CARDS.has(cls) ? [F.maxItems] : []),
     ],
   };
 }
 
-function editorForm(fields, cls) {
+function advancedSection(tx) {
+  return { type: "expandable", name: "", flatten: true, title: tx.advancedTitle, icon: "mdi:cog-outline", schema: [F.statisticId] };
+}
+
+function editorForm(fields, cls, tx, extra = []) {
   return {
-    schema: [F.title, ...fields, F.device, appearanceSection(cls)],
-    computeLabel: (schema) => EDITOR_LABELS[schema.name] || schema.name,
-    computeHelper: (schema) => EDITOR_HELPERS[schema.name],
+    schema: [F.title, ...fields, F.device, appearanceSection(cls, tx), ...extra],
+    computeLabel: (schema) => tx.labels[schema.name] || schema.name,
+    computeHelper: (schema) => tx.helpers[schema.name],
   };
 }
 
+/** Editors: (card class, editor text, current config) -> ha-form spec. Options that do nothing are left out. */
 const CARD_EDITORS = {
-  T3AttentionCard: (cls) => editorForm([F.bool("hide_when_empty")], cls),
-  T3StatusCard: (cls) => editorForm([], cls),
-  T3UsageCard: (cls) =>
+  T3AttentionCard: (cls, tx) => editorForm([F.bool("hide_when_empty")], cls, tx),
+  T3StatusCard: (cls, tx) => editorForm([F.bool("show_waiting")], cls, tx),
+  T3UsageCard: (cls, tx, c) =>
     editorForm(
       [
-        F.period,
-        F.metric,
+        F.period(tx),
+        F.metric(tx),
         { type: "grid", name: "", schema: [F.bool("show_models"), F.bool("show_providers"), F.bool("show_cache")] },
-        F.maxModels,
+        ...(c.show_models === false ? [] : [F.maxModels]),
       ],
-      cls
+      cls,
+      tx
     ),
-  T3SessionsCard: (cls) =>
-    editorForm([
-      {
-        name: "source",
-        selector: {
-          select: {
-            mode: "dropdown",
-            options: [
-              { value: "inbox", label: "Inbox" },
-              { value: "running", label: "Running" },
-              { value: "failed", label: "Failed" },
-            ],
-          },
-        },
-      },
-    ], cls),
-  T3PrsCard: (cls) => editorForm([], cls),
-  T3ProjectsCard: (cls) => editorForm([], cls),
-  T3ProvidersCard: (cls) => editorForm([], cls),
-  T3TokensCard: (cls) =>
+  T3SessionsCard: (cls, tx) => editorForm([selectField("source", ["inbox", "running", "failed"], tx)], cls, tx),
+  T3PrsCard: (cls, tx) => editorForm([], cls, tx),
+  T3ProjectsCard: (cls, tx) => editorForm([], cls, tx),
+  T3ProvidersCard: (cls, tx) => editorForm([], cls, tx),
+  T3TokensCard: (cls, tx, c) =>
     editorForm(
       [
-        F.period,
+        F.period(tx),
         { type: "grid", name: "", schema: [F.bool("show_split"), F.bool("show_chart"), F.bool("show_models")] },
-        F.days,
-        F.maxModels,
-        F.color,
+        ...(c.show_chart === false ? [] : [F.days, F.color]),
+        ...(c.show_models === false ? [] : [F.maxModels]),
       ],
-      cls
+      cls,
+      tx,
+      [advancedSection(tx)]
     ),
-  T3SummaryCard: (cls) => editorForm([F.metric], cls),
-  T3DailyChartCard: (cls) =>
+  T3SummaryCard: (cls, tx) => editorForm([F.metric(tx)], cls, tx, [advancedSection(tx)]),
+  T3DailyChartCard: (cls, tx) =>
     editorForm(
       [
-        F.metric,
+        F.metric(tx),
         F.days,
         F.bool("show_average"),
         { name: "height", selector: { number: { min: 80, max: 400, step: 10, mode: "box" } } },
         F.color,
       ],
-      cls
+      cls,
+      tx,
+      [advancedSection(tx)]
     ),
 };
 
@@ -4433,7 +4342,7 @@ const COMMON_DEFAULTS = { appearance: "card", compact: false };
 /** Defaults each card applies when an option is missing (shown pre-filled in the editor). */
 const CARD_DEFAULTS = {
   T3AttentionCard: { hide_when_empty: false },
-  T3StatusCard: {},
+  T3StatusCard: { show_waiting: true },
   T3UsageCard: {
     period: "month",
     metric: "cost",
@@ -4472,8 +4381,9 @@ class T3CardEditor extends HTMLElement {
     this._defaults = {};
   }
 
-  configure(spec, defaults) {
-    this._spec = spec;
+  /** `build(lang, config)` returns the ha-form spec. */
+  configure(build, defaults) {
+    this._build = build;
     this._defaults = defaults || {};
     this._update();
   }
@@ -4493,7 +4403,8 @@ class T3CardEditor extends HTMLElement {
   }
 
   _update() {
-    if (!this._spec) return;
+    if (!this._build) return;
+    this._spec = this._build(getLang(this._hass), { ...this._defaults, ...this._config });
     if (!this._form) {
       this._form = document.createElement("ha-form");
       this._form.addEventListener("value-changed", (ev) => this._changed(ev));
@@ -4611,7 +4522,7 @@ for (const def of CARD_DEFS) {
     const defaults = { ...COMMON_DEFAULTS, ...(CARD_DEFAULTS[def.klass.name] || {}) };
     def.klass.getConfigElement = () => {
       const el = new T3CardEditor();
-      el.configure(editor(def.klass.name), defaults);
+      el.configure((lang, config) => editor(def.klass.name, EDITOR_TEXT[lang], config), defaults);
       return el;
     };
   }
@@ -4636,25 +4547,25 @@ const STRATEGY_TEXT = {
   es: {
     title: "T3 Code",
     now: "Ahora", usage: "Uso", sessions: "Sesiones", projects: "Proyectos", system: "Sistema",
-    needsYou: "Te necesita", today: "Hoy", cost: "Coste", working: "Trabajando", inbox: "Bandeja",
-    openPrs: "PRs abiertas", machine: "Equipo", cpu: "CPU", memory: "Memoria",
+    needsYou: "Te necesita", today: "Hoy", cost: "Coste hoy", working: "Trabajando", active: "Sesiones activas",
+    inbox: "Bandeja", openPrs: "PRs abiertas", machine: "Equipo", cpu: "CPU", memory: "Memoria en uso",
     costPerDay: "Coste por día", thisMonth: "Este mes", spent: "Gastado", forecast: "Previsión",
     dailyAvg: "Media diaria", breakdown: "Reparto", last48: "Últimas 48 h", waiting: "Esperando",
     connection: "Conexión", version: "Versión", tokenExpires: "Token caduca", database: "Base de datos",
     refresh: "Actualizar", reconnect: "Reconectar", providers: "Proveedores", schedule: "Programación",
-    tasks: "Tareas", next: "Próxima", tokens: "Tokens",
+    tasks: "Tareas", next: "Próxima ejecución", tokens: "Tokens",
     missing: "No se encontró ninguna instancia de T3 Code. Añade la integración en *Ajustes → Dispositivos y servicios*.",
   },
   en: {
     title: "T3 Code",
     now: "Now", usage: "Usage", sessions: "Sessions", projects: "Projects", system: "System",
-    needsYou: "Needs you", today: "Today", cost: "Cost", working: "Working", inbox: "Inbox",
-    openPrs: "Open PRs", machine: "Machine", cpu: "CPU", memory: "Memory",
+    needsYou: "Needs you", today: "Today", cost: "Cost today", working: "Working", active: "Active sessions",
+    inbox: "Inbox", openPrs: "Open PRs", machine: "Machine", cpu: "CPU", memory: "Memory used",
     costPerDay: "Cost per day", thisMonth: "This month", spent: "Spent", forecast: "Forecast",
     dailyAvg: "Daily average", breakdown: "Breakdown", last48: "Last 48 h", waiting: "Waiting",
     connection: "Connection", version: "Version", tokenExpires: "Token expires", database: "Database",
     refresh: "Refresh", reconnect: "Reconnect", providers: "Providers", schedule: "Schedule",
-    tasks: "Tasks", next: "Next", tokens: "Tokens",
+    tasks: "Tasks", next: "Next scheduled run", tokens: "Tokens",
     missing: "No T3 Code instance found. Add the integration in *Settings → Devices & services*.",
   },
 };
@@ -4686,8 +4597,25 @@ function buildT3Dashboard(config, hass) {
     ...extra,
     grid_options: { columns: "full" },
   });
+  // One fixed Home Assistant colour per kind of data, so each figure keeps
+  // the same colour wherever it appears (and its trend graph follows it).
+  // They echo the rest of the dashboard: working sessions are green, the
+  // inbox is blue like in the history graph, money is amber like "saved".
+  const C = {
+    cost: "amber",
+    active: "green",
+    inbox: "blue",
+    prs: "purple",
+    cpu: "teal",
+    memory: "deep-purple",
+    version: "blue-grey",
+    token: "orange",
+    database: "cyan",
+    tasks: "indigo",
+    action: null, // buttons stay neutral
+  };
   const tile = (key, name, color, extra = {}) =>
-    id(key) ? { type: "tile", entity: id(key), name, color, ...extra } : null;
+    id(key) ? { type: "tile", entity: id(key), name, ...(color ? { color } : {}), ...extra } : null;
   const half = { grid_options: { columns: 6 } };
   // The tile trend graph exists from Home Assistant 2025.9; older versions
   // would show an "Unknown type" error instead of the tile.
@@ -4708,7 +4636,7 @@ function buildT3Dashboard(config, hass) {
 
   const badges = compact([
     id("connected") && {
-      type: "entity", entity: id("connected"), show_name: true, color: "red",
+      type: "entity", entity: id("connected"), name: T.connection, show_name: true, color: "red",
       visibility: [{ condition: "state", entity: id("connected"), state: "off" }],
     },
     id("providers_problem") && {
@@ -4725,7 +4653,7 @@ function buildT3Dashboard(config, hass) {
   ]);
 
   const nowView = {
-    title: T.now, path: "now", icon: "mdi:robot-outline", type: "sections", max_columns: 3,
+    title: T.now, path: "now", type: "sections", max_columns: 3,
     badges,
     sections: [
       {
@@ -4735,18 +4663,20 @@ function buildT3Dashboard(config, hass) {
           : undefined,
         cards: [heading(T.needsYou, "mdi:hand-back-right-outline"), custom("attention")],
       },
-      { type: "grid", column_span: 2, cards: [custom("status")] },
+      // Waiting sessions are already listed under "Needs you".
+      { type: "grid", column_span: 2, cards: [custom("status", { show_waiting: false })] },
       {
         type: "grid",
         cards: compact([
           heading(T.today, "mdi:calendar-today"),
-          tile("cost_today", T.cost, "green", { ...half, ...trend(24) }),
-          tile("running_sessions", T.working, "blue", { ...half, ...trend(24) }),
-          tile("inbox_sessions", T.inbox, "indigo", half),
-          tile("open_pull_requests", T.openPrs, "purple", half),
+          tile("cost_today", T.cost, C.cost, { ...half, ...trend(24) }),
+          // Counts working and waiting sessions alike.
+          tile("running_sessions", T.active, C.active, { ...half, ...trend(24) }),
+          tile("inbox_sessions", T.inbox, C.inbox, half),
+          tile("open_pull_requests", T.openPrs, C.prs, half),
           heading(T.machine, "mdi:desktop-tower-monitor", { heading_style: "subtitle" }),
-          tile("cpu", T.cpu, "amber", { ...half, ...trend(6) }),
-          tile("memory_used", T.memory, "deep-orange", { ...half, ...trend(6) }),
+          tile("cpu", T.cpu, C.cpu, { ...half, ...trend(24) }),
+          tile("memory_used", T.memory, C.memory, { ...half, ...trend(24) }),
         ]),
       },
     ],
@@ -4754,7 +4684,7 @@ function buildT3Dashboard(config, hass) {
 
   const hasTokens = Boolean(id("tokens_month"));
   const usageView = {
-    title: T.usage, path: "usage", icon: "mdi:chart-bar", type: "sections", max_columns: 3,
+    title: T.usage, path: "usage", type: "sections", max_columns: 3,
     sections: [
       {
         type: "grid", column_span: 2,
@@ -4778,14 +4708,15 @@ function buildT3Dashboard(config, hass) {
     ],
   };
 
+  // The history graph cannot be given colours; in this order its default
+  // palette draws the inbox blue and the waiting sessions amber, as elsewhere.
   const historyEntities = compact([
-    id("running_sessions") && { entity: id("running_sessions"), name: T.working },
-    id("waiting_sessions") && { entity: id("waiting_sessions"), name: T.waiting },
     id("inbox_sessions") && { entity: id("inbox_sessions"), name: T.inbox },
+    id("waiting_sessions") && { entity: id("waiting_sessions"), name: T.waiting },
   ]);
 
   const sessionsView = {
-    title: T.sessions, path: "sessions", icon: "mdi:forum-outline", type: "sections", max_columns: 3,
+    title: T.sessions, path: "sessions", type: "sections", max_columns: 3,
     sections: [
       {
         type: "grid", column_span: 2,
@@ -4804,7 +4735,7 @@ function buildT3Dashboard(config, hass) {
   };
 
   const projectsView = {
-    title: T.projects, path: "projects", icon: "mdi:folder-multiple-outline", type: "sections",
+    title: T.projects, path: "projects", type: "sections",
     max_columns: 3,
     sections: [
       {
@@ -4824,18 +4755,18 @@ function buildT3Dashboard(config, hass) {
     });
 
   const systemView = {
-    title: T.system, path: "system", icon: "mdi:cog-outline", type: "sections", max_columns: 3,
+    title: T.system, path: "system", type: "sections", max_columns: 3,
     sections: [
       {
         type: "grid",
         cards: compact([
           heading(T.connection, "mdi:lan-connect"),
           tile("connected", T.connection, "green", half),
-          tile("server_version", T.version, "blue", half),
-          tile("token_expires", T.tokenExpires, "amber", half),
-          tile("database_size", T.database, "purple", half),
-          button("refresh", T.refresh, "indigo"),
-          button("reconnect", T.reconnect, "teal"),
+          tile("server_version", T.version, C.version, half),
+          tile("token_expires", T.tokenExpires, C.token, half),
+          tile("database_size", T.database, C.database, half),
+          button("refresh", T.refresh, C.action),
+          button("reconnect", T.reconnect, C.action),
         ]),
       },
       { type: "grid", cards: [heading(T.providers, "mdi:server-network"), custom("providers")] },
@@ -4843,13 +4774,13 @@ function buildT3Dashboard(config, hass) {
         type: "grid",
         cards: compact([
           heading(T.machine, "mdi:desktop-tower-monitor"),
-          tile("cpu", T.cpu, "amber", trend(24)),
-          tile("memory_used", T.memory, "deep-orange", trend(24)),
+          tile("cpu", T.cpu, C.cpu, trend(24)),
+          tile("memory_used", T.memory, C.memory, trend(24)),
           tasksVisible && heading(T.schedule, "mdi:calendar-clock", {
             heading_style: "subtitle", visibility: tasksVisible,
           }),
-          tasksVisible && tile("scheduled_tasks", T.tasks, "blue", { ...half, visibility: tasksVisible }),
-          tasksVisible && tile("next_scheduled_run", T.next, "teal", { ...half, visibility: tasksVisible }),
+          tasksVisible && tile("scheduled_tasks", T.tasks, C.tasks, { ...half, visibility: tasksVisible }),
+          tasksVisible && tile("next_scheduled_run", T.next, C.tasks, { ...half, visibility: tasksVisible }),
         ]),
       },
     ],

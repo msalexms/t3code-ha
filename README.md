@@ -184,7 +184,8 @@ language.
 - **Now:** what's happening in one line ("1 session working"), a card for each active session with
   project, model, branch, a live timer, a stop button and its goal, plus a *Needs you* block with
   buttons to approve or decline requests right away. Sessions waiting for an approval are amber;
-  sessions asking you a question are pink.
+  sessions asking you a question are pink. Each figure on the dashboard keeps one colour (cost
+  amber, active sessions green, inbox blue, CPU teal…), and its trend graph follows it.
 - **Usage:** cost per day (last 30 days), this month's spend and tokens (spent, forecast, daily
   average, today), a breakdown by model and provider with cache savings, and a *Tokens* section
   (token mix, tokens per day and tokens by model). It's built from the standalone cards below.
@@ -257,10 +258,11 @@ it to requests and to failures separately; the providers card keeps the ones wit
 
 | Card | Options (default first) |
 |---|---|
-| Tokens | `period`: `month` / `today` · `show_split`, `show_chart`, `show_models`: `true` / `false` · `days`: `30` (7–60) · `max_models`: `5` · `color`: any CSS color for the chart |
+| Status | `show_waiting`: `true` / `false` (turn off when a *Needs you* card already lists them) |
+| Tokens | `period`: `month` / `today` · `show_split`, `show_chart`, `show_models`: `true` / `false` · `days`: `30` (7–60) · `max_models`: `5` (1–6) · `color`: a Home Assistant colour name (`teal`, `deep-purple`…) or any CSS color for the chart |
 | Monthly summary | `metric`: `cost` / `tokens` |
-| Daily chart | `metric`: `cost` / `tokens` · `days`: `30` (7–60) · `show_average`: `true` / `false` · `height`: `140` (80–400 px) · `color`: any CSS color |
-| Breakdown (usage) | `period`: `month` / `today` · `metric`: `cost` / `tokens` · `show_models`, `show_providers`, `show_cache`: `true` / `false` · `max_models`: `5` |
+| Daily chart | `metric`: `cost` / `tokens` · `days`: `30` (7–60) · `show_average`: `true` / `false` · `height`: `140` (80–400 px) · `color`: a Home Assistant colour name or any CSS color |
+| Breakdown (usage) | `period`: `month` / `today` · `metric`: `cost` / `tokens` · `show_models`, `show_providers`, `show_cache`: `true` / `false` · `max_models`: `5` (1–6). The provider list is left out when it would repeat the model list. |
 | Needs attention | `hide_when_empty`: `false` / `true` |
 | Sessions | `source`: `inbox` / `running` / `failed` |
 
@@ -290,7 +292,7 @@ When the T3 Code server is offline, the tokens, monthly summary and daily chart 
 empty: they read the daily cost and token statistics Home Assistant keeps in its database and
 show them with an *Offline · saved data* badge (month total, forecast, daily average, today and
 the per-day chart). Details that aren't stored per day, such as the split by model, come back when
-the server does. The other cards show *T3 Code is offline*.
+the server does; the breakdown card says so. The other cards show *T3 Code is offline*.
 
 The cards find the statistics on their own. If you renamed things and they can't, set
 `statistic_id` on the card (see [Daily charts](#daily-cost-and-token-charts)).

@@ -621,7 +621,7 @@ for (const tag of ["t3code-attention-card", "t3code-status-card", "t3code-sessio
   const sum = new Sum();
   sum.setConfig({ metric: "tokens" });
   sum.hass = hass;
-  assert(sum.shadowRoot.innerHTML.includes("Forecast"), "summary card misses forecast");
+  assert(sum.shadowRoot.innerHTML.includes("Month-end estimate"), "summary card misses forecast");
 
   const Usage = registry.get("t3code-usage-card");
   const usage = new Usage();
